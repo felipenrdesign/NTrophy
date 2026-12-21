@@ -18,7 +18,7 @@ target_link_options(ntrophy PRIVATE -nostdlib)
 target_link_libraries(ntrophy PRIVATE
     nt_core
     nt_sctrl_stubs
-    pspdebug pspdisplay_driver pspctrl_driver pspmodinfo pspsdk pspkernel
+    pspge_driver pspdebug pspdisplay_driver pspctrl_driver pspmodinfo pspsdk pspkernel
     gcc
 )
 

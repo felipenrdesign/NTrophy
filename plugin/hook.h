@@ -12,6 +12,7 @@ typedef struct {
     volatile uint32_t frames;     /* quadros com popup desenhado */
     volatile uint32_t sum_us;
     volatile uint32_t max_us;
+    volatile uint32_t ge_wait_sum_us;   /* espera pelo GE antes de desenhar */
     volatile uint32_t skipped;    /* quadros com framebuffer recusado */
     volatile uint32_t last_addr;
     volatile uint32_t last_stride;
