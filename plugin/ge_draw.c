@@ -23,6 +23,10 @@
  *    serve de marca, e a detecção de redesenho é por pixels de controle.
  *  - sceKernelDcacheWritebackRange: pspsdk src/user/psputils.h:73,
  *    UtilsForKernel 0x3EE30821 (src/kernel/UtilsForKernel.S:78)
+ *  - sceGeSetCallback(PspGeCallbackData *): pspsdk src/ge/pspge.h:247,
+ *    sceGe_driver 0xA4FC06A4 (src/ge/sceGe_driver.S:66), remapeado
+ *    (nid_660_data.c:619). O plugin registra callbacks vazios para não
+ *    depender de cbid -1 no hardware.
  *  - sceDisplayGetFrameBuf: ver hook.c.
  */
 #include "ge_draw.h"
@@ -33,6 +37,27 @@
 #include <pspdisplay.h>
 
 nt_ge_stats_t g_ge_stats;
+volatile int g_ge_gate;
+volatile int g_ge_first_result;
+volatile int g_ge_first_done;
+static int g_cbid = -1;
+
+static void ge_cb_dummy(int id, void *arg)
+{
+    (void)id;
+    (void)arg;
+}
+
+int nt_ge_init(void)
+{
+    PspGeCallbackData cb;
+    cb.signal_func = ge_cb_dummy;
+    cb.signal_arg = 0;
+    cb.finish_func = ge_cb_dummy;
+    cb.finish_arg = 0;
+    g_cbid = sceGeSetCallback(&cb);
+    return g_cbid;
+}
 
 /* Comandos (guInternal.h). */
 enum {
@@ -135,6 +160,8 @@ static int list_busy(void)
     if (st == PSP_GE_LIST_QUEUED || st == PSP_GE_LIST_DRAWING_DONE || st == PSP_GE_LIST_STALL_REACHED)
         return 1;
     g_qid = -1;
+    if (g_ge_gate == 2 && !g_ge_first_done)
+        g_ge_first_done = 1;   /* a primeira lista terminou sem travar */
     return 0;
 }
 
@@ -164,6 +191,16 @@ static inline uint32_t cmd(int c, uint32_t arg)
 
 int nt_ge_try_draw(const nt_overlay_t *ov, const nt_overlay_frame_t *f)
 {
+    /*
+     * Diagnóstico: antes do primeiro envio da sessão, a thread do plugin grava
+     * uma linha no log (D-025). Assim, se travar, o log mostra em que passo.
+     */
+    if (g_ge_gate == 0) {
+        g_ge_gate = 1;
+        return 0;
+    }
+    if (g_ge_gate == 1 || g_cbid < 0)
+        return 0;
     if (!g_popup_ready || ov->start_us != g_popup_start) {
         if (list_busy()) {   /* a lista anterior ainda lê a textura */
             g_ge_stats.busy++;
@@ -278,7 +315,9 @@ int nt_ge_try_draw(const nt_overlay_t *ov, const nt_overlay_frame_t *f)
     args.context = &g_ctx;
     args.numStacks = 0;
     args.stacks = 0;
-    int qid = sceGeListEnQueue(g_list, 0, -1, &args);
+    int qid = sceGeListEnQueue(g_list, 0, g_cbid, &args);
+    if (g_ge_first_result == 0)
+        g_ge_first_result = (qid < 0) ? qid : qid + 1;
     if (qid < 0) {
         g_ge_stats.errors++;
         g_ge_stats.last_error = (uint32_t)qid;

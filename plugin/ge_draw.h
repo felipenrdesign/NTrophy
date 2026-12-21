@@ -24,6 +24,14 @@ typedef struct {
 
 extern nt_ge_stats_t g_ge_stats;
 
+/* Diagnóstico do primeiro envio (D-025). gate: 0 nada, 1 pedido, 2 liberado. */
+extern volatile int g_ge_gate;
+extern volatile int g_ge_first_result;   /* 0 = ainda não; < 0 erro; qid + 1 */
+extern volatile int g_ge_first_done;     /* 1 quando a primeira lista terminou */
+
+/* Registra os callbacks do GE. Chamar uma vez, da thread do plugin. */
+int nt_ge_init(void);
+
 /* Chamar quando um popup novo começa (imagem recém-composta). */
 void nt_ge_new_popup(const nt_overlay_t *ov);
 
