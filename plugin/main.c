@@ -1,7 +1,7 @@
 /*
  * NTrophy - plugin de kernel (marco M1).
  *
- * Instala o hook de vídeo e mostra popups de teste com L + R + START.
+ * Instala o hook de vídeo e mostra popups de teste com L + R + baixo (direcional).
  * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
@@ -16,7 +16,7 @@
  *  - sceCtrlPeekBufferPositive: src/ctrl/pspctrl.h:264, sceCtrl_driver
  *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:435)
- *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:51,61,63,132
+ *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:55,61,63,132
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
@@ -35,7 +35,8 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 #define NT_THREAD_STACK    0x4000
 #define NT_TICK_US         10000   /* a thread acorda a cada 10 ms */
 
-#define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)
+/* L + R + baixo: START e SELECT costumam ser usados por outros plugins. */
+#define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN)
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;

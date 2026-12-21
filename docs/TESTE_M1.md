@@ -14,7 +14,7 @@ Critério de aceitação (seção 13): o popup aparece em 3 jogos sem falhas vis
 ## Teste em cada jogo
 
 1. Abra o jogo e espere chegar a uma tela com imagem em movimento (menu ou corrida).
-2. Segure **L + R** e aperte **START**. O jogo pode pausar com o START; isso é esperado.
+2. Segure **L + R** e aperte **baixo** no direcional.
 3. **Esperado:** um popup entra pela esquerda, no alto da tela, fica 4 segundos e sai pela esquerda.
 4. Repita mais 4 vezes. A sequência é: bronze, prata, ouro, platina e um nome longo cortado com "…".
 5. Teste a fila: aperte a combinação 3 vezes seguidas, rápido. Os popups devem aparecer um depois do outro, com uma pausa curta entre eles.

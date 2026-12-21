@@ -97,3 +97,7 @@ Pedido em 21/12/2026: a consulta de troféus no gerenciador segue o gerenciador 
 ## D-014 · Medição do desenho no hardware (M1)
 
 O hook mede cada quadro com `sceKernelGetSystemTimeLow` e acumula quadros, média e máximo. A thread grava uma linha no log quando o popup termina. É o dado para o critério "desenho em menos de 1 ms". Se passar disso, a otimização mais provável é pular os pixels de fundo puro com um caminho rápido por linha.
+
+## D-015 · Combinação do popup de teste (M1)
+
+A combinação L + R + START parecia conflitar com outro plugin no teste de 21/12/2026. Passou para L + R + baixo no direcional, que não usa START nem SELECT, os botões mais disputados por plugins de menu.
