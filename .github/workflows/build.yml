@@ -28,6 +28,22 @@ jobs:
       - name: Testar
         run: ctest --test-dir build-host --output-on-failure
 
+  fuzz:
+    name: fuzz (libFuzzer, 60 s por alvo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submódulos
+        run: git submodule update --init --depth 1 third_party/stb
+      - name: Compilar
+        run: |
+          CC=clang cmake -S . -B build-fuzz -DNTROPHY_FUZZ=ON
+          cmake --build build-fuzz --target fuzz_trophy fuzz_journal --parallel
+      - name: Rodar
+        run: |
+          ./build-fuzz/tests/fuzz_trophy -max_total_time=60 -max_len=4096
+          ./build-fuzz/tests/fuzz_journal -max_total_time=60 -max_len=4096
+
   psp:
     name: psp (pspdev)
     runs-on: ubuntu-latest
