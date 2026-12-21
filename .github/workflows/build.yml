@@ -41,8 +41,10 @@ jobs:
           cmake --build build-fuzz --target fuzz_trophy fuzz_journal --parallel
       - name: Rodar
         run: |
-          ./build-fuzz/tests/fuzz_trophy -max_total_time=60 -max_len=4096
-          ./build-fuzz/tests/fuzz_journal -max_total_time=60 -max_len=4096
+          # Cópias das sementes: o libFuzzer acrescenta entradas novas ao diretório.
+          cp -r tests/fuzz/corpus_trophy /tmp/ct && cp -r tests/fuzz/corpus_journal /tmp/cj
+          ./build-fuzz/tests/fuzz_trophy -max_total_time=60 -max_len=4096 /tmp/ct
+          ./build-fuzz/tests/fuzz_journal -max_total_time=60 -max_len=4096 /tmp/cj
 
   psp:
     name: psp (pspdev)
