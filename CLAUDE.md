@@ -1,4 +1,5 @@
 # NTrophy: regras do projeto
+- Ao retomar, leia primeiro docs/ESTADO.md (onde paramos, PRs abertos e pendências).
 - Leia docs/ESPECIFICACAO.md antes de qualquer tarefa. Trabalhe em um marco por vez.
 - Nunca invente função, NID ou struct do PSP. Confira em refs/ (pspsdk, ARK-4, rcheevos)
   e cite arquivo e linha. Se não achar, diga e pergunte.
