@@ -4,6 +4,8 @@ Uso (com o Memory Stick ligado no PC, pelo USB ou leitor de cartão):
   python pc_sync <raiz do cartão> entrar          faz login e guarda o token no PC (nunca a senha)
   python pc_sync <raiz do cartão> sair            apaga o token do PC e do cartão
   python pc_sync <raiz do cartão> jogos           acha os jogos e baixa conjuntos e ícones
+  python pc_sync <raiz do cartão> catalogo        baixa o texto de todos os conjuntos de PSP
+                                                  (sem ícones); com --atualizar, baixa de novo
   python pc_sync <raiz do cartão> status          mostra os troféus e os pendentes
   python pc_sync <raiz do cartão> sincronizar     incorpora o journal, baixa conjuntos e,
                                                   com --enviar, manda os pendentes ao RA
@@ -47,10 +49,12 @@ def wipe_card_token(stick, prof):
 def main(argv=None, client=None):
     ap = argparse.ArgumentParser(prog="pc_sync", description="Sincroniza o NTrophy com o RetroAchievements.")
     ap.add_argument("raiz", help="raiz do Memory Stick (por exemplo E:\\ ou /media/PSP)")
-    ap.add_argument("comando", choices=["entrar", "sair", "jogos", "status", "sincronizar"])
+    ap.add_argument("comando", choices=["entrar", "sair", "jogos", "catalogo", "status", "sincronizar"])
     ap.add_argument("--usuario", help="usuário do RA (entrar)")
     ap.add_argument("--enviar", action="store_true", help="manda os troféus pendentes ao RA")
     ap.add_argument("--sem-icones", action="store_true", help="não baixa os ícones")
+    ap.add_argument("--atualizar", action="store_true", help="catalogo: baixa de novo os que já existem")
+    ap.add_argument("--pausa", type=float, default=1.0, help=argparse.SUPPRESS)
     ap.add_argument("--credenciais", help=argparse.SUPPRESS)   # caminho alternativo (testes)
     a = ap.parse_args(argv)
 
@@ -100,6 +104,12 @@ def main(argv=None, client=None):
         if not need_login(client, cred):
             return 1
 
+        if a.comando == "catalogo":
+            say("Baixando o catálogo de conjuntos de PSP (só texto; uma requisição por segundo)...")
+            sync.sync_catalog(client, stick, say, refresh=a.atualizar, pause=a.pausa)
+            say("Os jogos do catálogo são reconhecidos pelo plugin sem precisar rodar 'jogos'.")
+            return 0
+
         if a.comando == "jogos":
             say("Procurando jogos no cartão...")
             sync.sync_games(client, stick, say, icons=not a.sem_icones)
@@ -108,6 +118,8 @@ def main(argv=None, client=None):
         # sincronizar
         trophies, added = stick.incorporate()
         say(f"Journal incorporado: {added} troféus novos, {len(trophies)} no total.")
+        if stick.identified:   # jogos que o plugin reconheceu pelo hash do catálogo
+            sync.update_index(stick, stick.identified)
         say("Procurando jogos e atualizando conjuntos...")
         hashes = sync.sync_games(client, stick, say, icons=not a.sem_icones)
         pend = sum(1 for t in trophies if sync.is_pending(t))

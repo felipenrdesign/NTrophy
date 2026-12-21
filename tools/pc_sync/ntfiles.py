@@ -100,6 +100,10 @@ def scan_journal(data):
         if ver == 1 and etype == 1 and plen == 28:
             sid, game, rtc, mono, fl = struct.unpack("<IIQQI", p)
             out.append(("session", {"id": sid, "game": game, "rtc": rtc, "mono": mono, "flags": fl}))
+        elif ver == 1 and etype == 3 and plen == 52:
+            serial = p[:16].split(b"\0", 1)[0].decode("ascii", "replace")
+            out.append(("game", {"serial": serial, "hash": p[16:48].decode("ascii", "replace"),
+                                 "game_id": struct.unpack_from("<I", p, 48)[0]}))
         elif ver == 1 and etype == 2 and plen == 32 and p[22] <= 3:
             g, a, rtc, sid, pts, tier, fl, mono = struct.unpack("<IIQIHBBQ", p)
             out.append(("trophy", Trophy(g, a, rtc, sid, pts, tier, fl & KNOWN_FLAGS), mono))
@@ -112,6 +116,8 @@ def merge_journal(trophies, journal):
     by_key = {t.key(): t for t in trophies}
     sessions, added = [], 0
     for entry in scan_journal(journal):
+        if entry[0] == "game":
+            continue
         if entry[0] == "session":
             sessions.append(entry[1])
             sessions = sessions[-32:]
@@ -207,6 +213,8 @@ class Stick:
         jpath = os.path.join(self.common, "journal.bin")
         journal = self._read(jpath)
         added = merge_journal(trophies, journal) if journal is not None else 0
+        self.identified = {e[1]["serial"]: e[1]["game_id"] for e in scan_journal(journal or b"")
+                           if e[0] == "game" and e[1]["serial"] and e[1]["game_id"]}
         if added or source not in ("TROPHY.BIN", "vazio"):
             self.save_trophies(trophies)
         if journal is not None:

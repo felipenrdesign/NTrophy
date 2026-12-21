@@ -71,6 +71,15 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
 int nt_index_lookup(const char *buf, size_t len, const char *serial,
                     uint32_t *game_id, char set_file[NT_SET_FILE_MAX]);
 
+/*
+ * hashes.dat (catálogo do pc_sync): "V\t1", depois "H\t<md5 hex>\t<game_id>".
+ * Procura em blocos, sem carregar o arquivo inteiro: read lê até n bytes e
+ * retorna quantos leu (0 no fim, < 0 em erro). Retorna 0 e preenche game_id,
+ * ou -1 se não achar.
+ */
+typedef int (*nt_read_fn)(void *user, char *buf, int n);
+int nt_hashlist_lookup(nt_read_fn read, void *user, const char *hash, uint32_t *game_id);
+
 /* Normaliza um serial: maiúsculas, sem '-', até NT_SERIAL_MAX - 1 caracteres. */
 void nt_serial_normalize(const char *in, char out[NT_SERIAL_MAX]);
 

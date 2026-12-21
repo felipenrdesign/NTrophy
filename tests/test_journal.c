@@ -37,7 +37,7 @@ static void ct(void *u, const nt_je_trophy_t *t) { ((count_t *)u)->trophies++; (
 static count_t scan(const uint8_t *b, size_t len, nt_journal_stats_t *st)
 {
     count_t c = { 0, 0, 0 };
-    nt_journal_visitor_t v = { cs, ct, &c };
+    nt_journal_visitor_t v = { cs, ct, &c, 0 };
     *st = nt_journal_scan(b, len, &v);
     return c;
 }
@@ -151,6 +151,24 @@ int main(void)
         add_trophy(444, a, T0, 0, M0);
     m = nt_merge_journal(&tiny, j, jlen);
     NT_CHECK(m.added == 2 && m.full == 3);
+
+    /* Entrada de jogo identificado: lida pelo visitante, ignorada pela incorporação. */
+    {
+        jlen = 0;
+        nt_je_game_t gm;
+        memset(&gm, 0, sizeof gm);
+        strcpy(gm.serial, "ULUS10160");
+        memcpy(gm.hash, "0123456789abcdef0123456789abcdef", 33);
+        gm.game_id = 3195;
+        jlen += nt_journal_encode_game(&gm, j, sizeof j);
+        add_trophy(555, 1, T0, 0, M0);
+        nt_journal_stats_t gs;
+        count_t gc = scan(j, jlen, &gs);
+        NT_CHECK(gs.games == 1 && gs.unknown == 0 && gc.trophies == 1);
+        nt_trophy_set_t s2 = { set_buf, 0, 64 };
+        m = nt_merge_journal(&s2, j, jlen);
+        NT_CHECK(m.added == 1);
+    }
 
     /* Codificador recusa buffer pequeno. */
     nt_je_session_t s = { 1, 1, 1, 1, 0 };

@@ -15,6 +15,7 @@ target_include_directories(nt_sctrl_stubs PRIVATE ${ARK4_DIR}/libs/SystemCtrlFor
 add_prx_module(ntrophy main.c hook.c nt_log.c ach_psp.c rc_alloc.c exports.exp)
 
 target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
+target_include_directories(ntrophy PRIVATE ${PROJECT_SOURCE_DIR}/third_party/rcheevos/src)   # rhash/md5.h
 target_link_options(ntrophy PRIVATE -nostdlib)
 # Grupo: o rcheevos (via nt_core) usa funções do SysclibForKernel (pspkernel)
 # e de ponto flutuante do libgcc, e a ordem simples de -l não resolve isso.

@@ -172,3 +172,62 @@ def send_pending(client, stick, trophies, hashes, log, now_rtc=None):
         stick.save_trophies(trophies)
     res.kept = sum(1 for t in pending if is_pending(t))
     return res
+
+
+# ----------------------------------------------------------------- catálogo
+
+HEX32 = set("0123456789abcdef")
+
+
+def write_hashes(stick, md5_list):
+    """hashes.dat: "H\t<md5>\t<id>", ordenado (formato em docs/FORMATOS.md)."""
+    lines = ["V\t1"] + [f"H\t{h}\t{g}" for h, g in sorted(md5_list.items())
+                         if len(h) == 32 and set(h) <= HEX32]
+    os.makedirs(stick.common, exist_ok=True)
+    tmp = os.path.join(stick.common, "hashes.tmp")
+    with open(tmp, "w", encoding="ascii", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, os.path.join(stick.common, "hashes.dat"))
+    return len(lines) - 1
+
+
+def sync_catalog(client, stick, log, refresh=False, pause=1.0, sleep=time.sleep):
+    """Todos os conjuntos de PSP (só texto) para o cartão do usuário.
+
+    Uma requisição por jogo, com pausa entre elas para não sobrecarregar o RA.
+    Pode ser interrompido: na próxima vez, pula os .set que já existem (salvo refresh).
+    """
+    md5 = client.hash_library(41)
+    n = write_hashes(stick, md5)
+    log(f"  {n} hashes de jogos de PSP no catálogo")
+    wanted = sorted(set(md5.values()))
+    titles = {}
+    try:
+        for g in client.system_games(41):
+            if int(g.get("NumAchievements") or 0) > 0:
+                titles[int(g["ID"])] = g.get("Title", "")
+        wanted = [g for g in wanted if g in titles]
+    except (RAError, NetError, ValueError, KeyError):
+        pass   # sem a lista, tenta todos os jogos com hash
+    folder = os.path.join(stick.common, "sets")
+    os.makedirs(folder, exist_ok=True)
+    got = skipped = failed = 0
+    for i, gid in enumerate(wanted):
+        path = os.path.join(folder, f"{gid}.set")
+        if not refresh and os.path.exists(path):
+            skipped += 1
+            continue
+        try:
+            write_set(stick, client.patch(gid), "")
+            got += 1
+        except (RAError, ValueError) as e:
+            failed += 1
+            log(f"  jogo {gid} {titles.get(gid, '')}: {e}")
+        except NetError as e:
+            log(f"  sem conexão ({e}); rode de novo para continuar de onde parou")
+            break
+        if (i + 1) % 25 == 0:
+            log(f"  {i + 1}/{len(wanted)}...")
+        sleep(pause)
+    log(f"  conjuntos: {got} baixados, {skipped} já existiam, {failed} com erro")
+    return got, skipped, failed

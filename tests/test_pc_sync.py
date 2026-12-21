@@ -396,7 +396,7 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
                 return self.reply({"Success": True, "User": "Felipe", "Token": "tok123", "Score": 1})
             return self.reply({"Success": False, "Error": "Invalid user/password combination.",
                                "Code": "invalid_credentials"}, 401)
-        if q.get("t") not in (None, "tok123") or (r != "gameid" and q.get("t") is None):
+        if q.get("t") not in (None, "tok123") or (r not in ("gameid", "hashlibrary", "systemgames") and q.get("t") is None):
             return self.reply({"Success": False, "Error": "Token expirado", "Code": "expired_token"}, 401)
         if r == "gameid":
             return self.reply({"Success": True, "GameID": 3195 if q["m"] == st["hash"] else 0})
@@ -409,6 +409,13 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
                      "BadgeName": "222", "Flags": 3},
                     {"ID": 9, "Title": "Nao oficial", "Description": "d", "Points": 5, "MemAddr": "0xH9=1",
                      "BadgeName": "999", "Flags": 5}]}})
+        if r == "hashlibrary":
+            return self.reply({"Success": True, "MD5List": {st["hash"].upper(): 3195, "zz": 5, "a" * 32: 4000,
+                                                            "b" * 32: 0}})
+        if r == "systemgames":
+            return self.reply({"Success": True, "Response": [
+                {"ID": 3195, "Title": "Jogo de Teste", "NumAchievements": 2},
+                {"ID": 4000, "Title": "Sem conquistas", "NumAchievements": 0}]})
         if r == "unlocks":
             return self.reply({"Success": True, "UserUnlocks": st.get("on_site", [])})
         if r == "awardachievement":
@@ -485,7 +492,8 @@ class SyncTest(unittest.TestCase):
              + trophy(3195, 3, T + 30, 7, 5, 0, 0, M + 30_000_000)
              + trophy(3195, 4, T + 40, 7, 5, 0, 0, M + 40_000_000)
              + trophy(3195, 0, T + 50, 7, 0, 3, 0, M + 50_000_000)
-             + session(8, 3195, T, M, 1) + trophy(3195, 5, T + 60, 8, 5, 0, 0, M + 60_000_000))
+             + session(8, 3195, T, M, 1) + trophy(3195, 5, T + 60, 8, 5, 0, 0, M + 60_000_000)
+             + entry(3, b"ULES99999".ljust(16, b"\0") + b"c" * 32 + struct.pack("<I", 4000)))
         os.makedirs(stick.common)
         with open(os.path.join(stick.common, "journal.bin"), "wb") as f:
             f.write(j)
@@ -499,6 +507,8 @@ class SyncTest(unittest.TestCase):
         self.assertNotIn(b"senha", card)
         self.assertNotIn("awarded", FakeRA.state)
         self.assertIn("Nada foi enviado", out)
+        idx = read(os.path.join(stick.common, "index.dat")).decode()
+        self.assertIn("I\tULES99999\t4000\t4000.set", idx)   # identificado pelo plugin
         with open(os.path.join(stick.common, "sets", "3195.set"), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("G\t3195\tJogo de Teste\t" + FakeRA.state["hash"], text)
@@ -544,6 +554,23 @@ class SyncTest(unittest.TestCase):
         code, out = self.run_cli("sincronizar")
         self.assertEqual(code, 1)
         self.assertIn("Sem login", out)
+
+    def test_catalog(self):
+        os.makedirs(os.path.join(self.root, "PSP"), exist_ok=True)
+        credentials.save("felipe", "tok123", self.cred)
+        code, out = self.run_cli("catalogo", "--pausa", "0")
+        self.assertEqual(code, 0, out)
+        stick = ntfiles.Stick(self.root)
+        text = read(os.path.join(stick.common, "hashes.dat")).decode()
+        expected = sorted([f"H\t{'a' * 32}\t4000", f"H\t{FakeRA.state['hash']}\t3195"])
+        self.assertEqual(text, "V\t1\n" + "\n".join(expected) + "\n")
+        self.assertTrue(os.path.exists(os.path.join(stick.common, "sets", "3195.set")))
+        self.assertFalse(os.path.exists(os.path.join(stick.common, "sets", "4000.set")))   # sem conquistas
+        self.assertFalse(os.path.isdir(os.path.join(stick.common, "icons")))               # só texto
+        patches = sum(1 for q in FakeRA.state["requests"] if q.get("r") == "patch")
+        code, out = self.run_cli("catalogo", "--pausa", "0")                              # retoma: pula o que existe
+        self.assertEqual(sum(1 for q in FakeRA.state["requests"] if q.get("r") == "patch"), patches)
+        self.assertIn("1 já existiam", out)
 
     def test_expired_token_keeps_pending(self):
         stick = ntfiles.Stick(self.root)

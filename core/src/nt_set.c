@@ -222,3 +222,56 @@ int nt_index_lookup(const char *buf, size_t len, const char *serial,
     }
     return -1;
 }
+
+/* Linha "H\t<32 hex>\t<id>" com o hash pedido (comparação sem diferenciar maiúsculas). */
+static int hash_line(const char *line, size_t n, const char *hash, uint32_t *game_id)
+{
+    if (n < 2 + 32 + 2 || line[0] != 'H' || line[1] != '\t' || line[34] != '\t')
+        return -1;
+    for (int k = 0; k < 32; k++) {
+        char a = line[2 + k], b = hash[k];
+        if (a >= 'A' && a <= 'F') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'F') b = (char)(b - 'A' + 'a');
+        if (a != b || b == '\0')
+            return -1;
+    }
+    uint32_t id = 0;
+    size_t k = 35;
+    for (; k < n && line[k] >= '0' && line[k] <= '9'; k++) {
+        if (id > 400000000u)
+            return -1;
+        id = id * 10u + (uint32_t)(line[k] - '0');
+    }
+    if (k == 35 || id == 0 || (k < n && line[k] != '\r'))
+        return -1;
+    *game_id = id;
+    return 0;
+}
+
+int nt_hashlist_lookup(nt_read_fn read, void *user, const char *hash, uint32_t *game_id)
+{
+    char buf[1024];
+    size_t have = 0;
+    for (;;) {
+        int got = read(user, buf + have, (int)(sizeof buf - have));
+        if (got < 0)
+            return -1;
+        have += (size_t)got;
+        size_t start = 0;
+        for (size_t i = 0; i < have; i++) {
+            if (buf[i] != '\n')
+                continue;
+            if (hash_line(buf + start, i - start, hash, game_id) == 0)
+                return 0;
+            start = i + 1;
+        }
+        if (got == 0)   /* fim: última linha sem \n */
+            return hash_line(buf + start, have - start, hash, game_id);
+        /* Guarda a linha incompleta; uma linha maior que o buffer é descartada. */
+        if (start == 0 && have == sizeof buf)
+            start = have;
+        for (size_t i = start; i < have; i++)
+            buf[i - start] = buf[i];
+        have -= start;
+    }
+}

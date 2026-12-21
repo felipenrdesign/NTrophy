@@ -94,7 +94,7 @@ nt_merge_stats_t nt_merge_journal(nt_trophy_set_t *set, const uint8_t *journal, 
     m.set = set;
     m.st = &st;
     m.nsessions = 0;
-    nt_journal_visitor_t v = { on_session, on_trophy, &m };
+    nt_journal_visitor_t v = { on_session, on_trophy, &m, 0 };
     st.journal = nt_journal_scan(journal, len, &v);
     return st;
 }
@@ -149,7 +149,7 @@ uint32_t nt_collect_earned(const uint8_t *trophy, size_t trophy_len,
         }
     }
     if (journal != 0) {
-        nt_journal_visitor_t v = { 0, earned_on_trophy, &c };
+        nt_journal_visitor_t v = { 0, earned_on_trophy, &c, 0 };
         nt_journal_scan(journal, journal_len, &v);
     }
     return c.n;
