@@ -27,7 +27,7 @@ Observe em cada popup:
 
 ## Modos de desenho (diagnóstico)
 
-**L + R + cima** troca o modo de desenho e mostra um popup no modo novo. O título do popup começa com "Modo 1", "Modo 2" ou "Modo 3". O plugin começa no modo 3. Teste os três em cada jogo e anote em quais o popup fica estável.
+**L + R + cima** troca o modo de desenho e mostra um popup no modo novo. O título do popup começa com "Modo 1" a "Modo 4". O plugin começa no modo 4 (fim do GE). Teste os três em cada jogo e anote em quais o popup fica estável.
 
 ## Log esperado
 

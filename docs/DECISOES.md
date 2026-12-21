@@ -150,3 +150,14 @@ Mudanças:
 - Reparo no meio do quadro: depois do vblank, a thread confere a cada 1 ms os pixels de controle. Se o jogo apagou o popup e o GE parou, redesenha. O log mostra quantos reparos houve.
 - `nt_pixel.c` compilado com `-O2` no PSP, para reduzir o custo da mistura.
 - Limite conhecido: se o jogo for fechado sem chamar `sceKernelExitGame` (encerramento forçado pelo sistema), o hook não pega. Se o crash voltar, o próximo passo é detectar o encerramento por evento de sistema.
+
+## D-020 · Modo 4: desenhar no fim do quadro do GE (M1)
+
+Log de 21/12/2026 com o modo 3 no Midnight Club: o fechamento com popup na tela não travou mais (D-019). O popup ainda piscava, com 12 a 81 reparos por popup e desenho de 1,5 a 2 ms em média. O jogo usa um buffer único (0x04000000) e quase não chama a troca de buffer. Desenhar no vblank e reparar depois sempre perde alguns quadros.
+
+O modo 4 (agora o inicial) intercepta `sceGeDrawSync` e `sceGeListSync` do jogo (`sceGe_user`, módulo `sceGE_Manager`). Quando o jogo espera o GE e o GE está parado, o quadro está completo:
+
+- se o buffer de desenho do GE (comandos 0x9C, 0x9D e 0xD2, lidos com `sceGeGetCmd`) é um dos buffers que o jogo já mandou para a tela, o popup vai nele antes de ele ser mostrado (troca de buffer, como no GTA VCS);
+- senão, o popup vai no buffer em tela (buffer único, como no Midnight Club, que provavelmente desenha fora da tela e copia).
+
+A proteção contra misturar duas vezes no mesmo buffer (pixels de controle, D-019) continua valendo. O desenho roda na thread do jogo; o custo por quadro continua o mesmo, mas sem reparos. Se o modo 4 funcionar nos dois jogos, ele vira o único modo, e a otimização do custo vem depois.
