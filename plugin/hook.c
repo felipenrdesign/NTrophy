@@ -51,6 +51,7 @@
  * espera é sceGeDrawSync, e só enquanto um popup está na tela (D-016).
  */
 #include "hook.h"
+#include "ge_draw.h"
 
 #include <pspkernel.h>
 #include <pspthreadman.h>
@@ -130,6 +131,9 @@ volatile int g_draw_mode = NT_DRAW_AUTO;
  * vblank a cada 500 ms.
  */
 volatile int g_auto_swap;
+/* Modo automático: 1 se o jogo espera o GE com frequência (hook de sync ativo). */
+volatile int g_auto_sync;
+static volatile uint32_t g_sync_calls;
 
 static int vblank_active(void)
 {
@@ -142,10 +146,16 @@ static int ge_end_active(void)
     return g_draw_mode == NT_DRAW_GE_END;
 }
 
+static int gpu_active(void)
+{
+    int m = g_draw_mode;
+    return g_ge_hook_ok && (m == NT_DRAW_GPU || (m == NT_DRAW_AUTO && !g_auto_swap && g_auto_sync));
+}
+
 static int hud_active(void)
 {
     int m = g_draw_mode;
-    return m == NT_DRAW_HUD || (m == NT_DRAW_AUTO && !g_auto_swap);
+    return m == NT_DRAW_HUD || (m == NT_DRAW_AUTO && !g_auto_swap && !gpu_active());
 }
 
 /*
@@ -446,11 +456,16 @@ static void update_auto_swap(void)
     uint32_t now = sceKernelGetSystemTimeLow();
     if (now - last_t < 500000u)
         return;
+    static uint32_t last_syncs;
     uint32_t calls = g_draw_stats.calls;
+    uint32_t syncs = g_sync_calls;
     /* 5 ou mais trocas em 500 ms: o jogo troca de buffer a cada quadro. */
     g_auto_swap = (calls - last_calls) >= 5u;
+    /* 10 ou mais esperas pelo GE em 500 ms: dá para desenhar pelo GE nelas. */
+    g_auto_sync = (syncs - last_syncs) >= 10u;
     last_t = now;
     last_calls = calls;
+    last_syncs = syncs;
 }
 
 int nt_vblank_thread(SceSize args, void *argp)
@@ -509,7 +524,23 @@ static volatile int g_ge_end_busy;
 static void after_ge_sync(void)
 {
     const nt_overlay_t *ov = g_ov;
-    if (g_stopping || !ge_end_active() || ov == 0 || !ov->active || g_ge_end_busy)
+    g_sync_calls++;
+    if (g_stopping || ov == 0 || !ov->active || g_ge_end_busy)
+        return;
+    if (gpu_active()) {
+        g_ge_end_busy = 1;
+        unsigned int k1 = pspSdkSetK1(0);
+        /* Só com o GE parado: o quadro do jogo terminou. */
+        if (!g_stopping && sceGeDrawSync(1) == PSP_GE_LIST_DONE) {
+            nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
+            if (f.visible)
+                nt_ge_try_draw(ov, &f);
+        }
+        pspSdkSetK1(k1);
+        g_ge_end_busy = 0;
+        return;
+    }
+    if (!ge_end_active())
         return;
     g_ge_end_busy = 1;
     g_draw_busy = 1;
@@ -608,4 +639,5 @@ void nt_hook_reset_stats(void)
     g_draw_stats.hc_end_sum = 0;
     g_draw_stats.hc_end_max = 0;
     g_draw_stats.hc_samples = 0;
+    nt_ge_reset_stats();
 }
