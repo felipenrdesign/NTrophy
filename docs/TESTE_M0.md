@@ -47,3 +47,11 @@ Log (ntrophy.log) e foto ou vídeo:
 ```
 
 Se o jogo travar ou a linha não aparecer, desative o plugin (`off`) e mande o relato.
+
+## Resultados
+
+| Data | Console e CFW | Jogo | Teste 1 (gerenciador) | Teste 2 (plugin) |
+| --- | --- | --- | --- | --- |
+| 21/12/2026 | PSP-3000, ARK 5.2.2 | Midnight Club: L.A. Remix | Passou: texto correto, HOME volta ao XMB | Passou: jogo normal por mais de 20 s, linha gravada em `ms0:/PSP/COMMON/NTROPHY/ntrophy.log` |
+
+Linha de plugins usada: `game, ms0:/SEPLUGINS/ntrophy.prx, on` em `ms0:/SEPLUGINS/PLUGINS.TXT`.

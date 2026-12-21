@@ -41,3 +41,7 @@ O ambiente de desenvolvimento usado no M0 não tem Docker funcional, e o pacote 
 ## D-005 · Prova de carga do plugin no M0
 
 Sem hook ainda, o plugin precisa de um sinal visível de que carregou. Ele grava uma linha em `PSP/COMMON/NTROPHY/ntrophy.log` dois segundos depois de iniciar, em `ms0:` (ou `ef0:` no PSP Go, com o outro como alternativa). É uma escrita por início de jogo, fora de qualquer caminho de frame. A rotação de 64 KB entra junto com o log definitivo.
+
+## D-006 · M0 aceito no hardware (M0)
+
+Em 21/12/2026, no PSP-3000 com ARK 5.2.2, o gerenciador abriu e saiu sem erro, e o plugin carregou em Midnight Club: L.A. Remix sem afetar o jogo (`docs/TESTE_M0.md`, "Resultados"). Isso confirma, nessa versão do ARK, o arquivo `ms0:/SEPLUGINS/PLUGINS.TXT` e o formato de linha `game, <caminho>, on`. O critério de aceitação do M0 está cumprido.
