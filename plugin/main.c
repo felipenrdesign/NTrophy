@@ -2,7 +2,7 @@
  * NTrophy - plugin de kernel (marco M1).
  *
  * Instala o hook de vídeo e mostra popups de teste com L + R + baixo (direcional).
- * L + R + cima troca o modo de desenho (diagnóstico, D-017 e D-020).
+ * L + R + cima troca o modo de desenho (diagnóstico, D-017, D-020 e D-021).
  * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
@@ -45,7 +45,7 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 #define NT_VBLANK_PRIORITY 0x11
 #define NT_VBLANK_STACK    0x2000
 
-static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE" };
+static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE", "auto" };
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;
@@ -83,6 +83,9 @@ static void push_test(int i)
     const char *pre = "Modo ";
     while (*pre != '\0') c.title[n++] = *pre++;
     c.title[n++] = (char)('1' + g_draw_mode);
+    if (g_draw_mode == NT_DRAW_AUTO) {
+        c.title[n++] = g_auto_swap ? 'v' : 'g';
+    }
     c.title[n++] = ':';
     c.title[n++] = ' ';
     const char *s = k_tests[i].title;
@@ -158,6 +161,8 @@ static void log_stats(void)
     nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
     nt_line_str(&l, " ");
     nt_line_str(&l, k_mode_names[g_draw_mode]);
+    if (g_draw_mode == NT_DRAW_AUTO)
+        nt_line_str(&l, g_auto_swap ? ", usando vblank" : ", usando fim do GE");
     nt_line_str(&l, "): chamadas do jogo ");
     nt_line_uint(&l, s.calls - g_calls_at_start);
     nt_line_str(&l, ", quadros desenhados ");
