@@ -67,7 +67,10 @@ jobs:
       - name: Compilar
         run: cmake --build build-psp --parallel
       - name: Ferramentas do PC
-        run: mkdir -p build-psp/out/pc && cp tools/conversor.html tools/ntdump.py build-psp/out/pc/
+        run: |
+          mkdir -p build-psp/out/pc/pc_sync
+          cp tools/conversor.html tools/ntdump.py tools/ra_json_to_set.py build-psp/out/pc/
+          cp tools/pc_sync/*.py tools/pc_sync/LEIAME.md build-psp/out/pc/pc_sync/
       - name: Listar saída
         run: ls -lR build-psp/out
       - uses: actions/upload-artifact@v4

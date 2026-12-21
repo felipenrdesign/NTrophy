@@ -56,8 +56,22 @@ add_subdirectory(popup)
 
 # Ferramentas Python (tools/): conversor do JSON do RA e leitor dos arquivos.
 find_package(Python3 COMPONENTS Interpreter)
+# Referências em C para o pc_sync: hash do RA (rhash do rcheevos) e incorporação.
+set(RC_DIR ${PROJECT_SOURCE_DIR}/third_party/rcheevos)
+file(GLOB RC_HASH_SRC ${RC_DIR}/src/rhash/*.c)
+add_executable(rc_hash_cli pc/rc_hash_cli.c ${RC_HASH_SRC} ${RC_DIR}/src/rc_util.c ${RC_DIR}/src/rc_compat.c)
+target_include_directories(rc_hash_cli PRIVATE ${RC_DIR}/include ${RC_DIR}/src)
+target_compile_definitions(rc_hash_cli PRIVATE RC_NO_THREADS)
+target_compile_options(rc_hash_cli PRIVATE -w -fno-sanitize=all)
+target_link_options(rc_hash_cli PRIVATE -fno-sanitize=all)
+set_target_properties(rc_hash_cli PROPERTIES C_STANDARD 99)
+add_executable(nt_merge_cli pc/nt_merge_cli.c)
+target_link_libraries(nt_merge_cli PRIVATE nt_core)
+
 if(Python3_Interpreter_FOUND)
     add_test(NAME test_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_tools.py)
+    add_test(NAME test_pc_sync COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pc_sync.py
+             $<TARGET_FILE:rc_hash_cli> $<TARGET_FILE:nt_merge_cli>)
 endif()
 
 add_test(NAME core_no_pspsdk

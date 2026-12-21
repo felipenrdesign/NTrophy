@@ -13,6 +13,6 @@
     NT_STR(NT_VERSION_MAJOR) "." NT_STR(NT_VERSION_MINOR) "." NT_STR(NT_VERSION_PATCH)
 
 /* Marco de desenvolvimento atual (ESPECIFICACAO.md, seção 13). */
-#define NT_MILESTONE "M4"
+#define NT_MILESTONE "M5"
 
 #endif /* NT_VERSION_H */
