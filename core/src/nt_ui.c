@@ -92,7 +92,14 @@ void nt_ui_format_date(uint64_t rtc, char out[20])
 
 /* ---------------------------------------------------------- moldura */
 
-static void background(const nt_canvas_t *cv)
+/*
+ * O fundo não muda: é desenhado uma vez num buffer 8888 e depois copiado
+ * linha a linha (no PSP, desenhar o degradê por pixel custava dezenas de ms).
+ */
+static uint32_t g_bg[W * H];
+static int g_bg_ready;
+
+static void background_paint(const nt_canvas_t *cv)
 {
     nt_draw_vgradient(cv, 0, 0, W, H, C_BG_TOP, C_BG_BOTTOM);
     /* Faixa suave em diagonal, só como textura (arte própria). */
@@ -100,6 +107,25 @@ static void background(const nt_canvas_t *cv)
         int y = 140 + (x * 3) / 10 - ((x * x) / 2400);
         nt_draw_rect(cv, x, y, 2, 1, NT_ARGB(18, 0x8F, 0xD3, 0xE8));
         nt_draw_rect(cv, x, y + 9, 2, 1, NT_ARGB(10, 0x8F, 0xD3, 0xE8));
+    }
+}
+
+static void background(const nt_canvas_t *cv)
+{
+    if (cv->fmt != NT_PF_8888 || cv->width != W || cv->height != H) {
+        background_paint(cv);
+        return;
+    }
+    if (!g_bg_ready) {
+        nt_canvas_t bg = { g_bg, W, H, W, NT_PF_8888 };
+        background_paint(&bg);
+        g_bg_ready = 1;
+    }
+    for (int y = 0; y < H; y++) {
+        uint32_t *d = (uint32_t *)cv->base + (size_t)y * (size_t)cv->stride;
+        const uint32_t *s = g_bg + (size_t)y * W;
+        for (int x = 0; x < W; x++)
+            d[x] = s[x];
     }
 }
 

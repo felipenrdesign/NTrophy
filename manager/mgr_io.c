@@ -136,7 +136,7 @@ int mgr_scan_saves(nt_library_t *lib, const char *dev)
             break;
         if (!FIO_S_ISDIR(ent.d_stat.st_mode) || ent.d_name[0] == '.')
             continue;
-        /* Título do jogo no PARAM.SFO do save (até 4 KB). */
+        /* Título do jogo no PARAM.SFO do save. */
         char sfo_path[192], title[NT_SET_TITLE_MAX];
         title[0] = '\0';
         size_t n = 0;
@@ -145,7 +145,7 @@ int mgr_scan_saves(nt_library_t *lib, const char *dev)
         for (const char *s = ent.d_name; *s && n < sizeof sfo_path - 12; s++) sfo_path[n++] = *s;
         memcpy(sfo_path + n, "/PARAM.SFO", 11);
         size_t len = 0;
-        char *sfo = mgr_read_file(sfo_path, 4096, &len);
+        char *sfo = mgr_read_file(sfo_path, NT_SFO_MAX_SIZE, &len);
         if (sfo != NULL) {
             nt_sfo_get_str((const uint8_t *)sfo, len, "TITLE", title, sizeof title);
             free(sfo);

@@ -68,6 +68,8 @@ int main(void)
         nt_sfo_get_str(c, n, "TITLE", s, sizeof s);
         nt_sfo_get_u32(c, n, "PARENTAL_LEVEL", &v);
     }
+    /* Save de verdade passa de 4 KB (D-032): o limite precisa comportar. */
+    NT_CHECK(NT_SFO_MAX_SIZE >= 4912);
     sfo[1] = 'X';
     NT_CHECK(nt_sfo_get_str(sfo, n, "TITLE", s, sizeof s) == -1);
 

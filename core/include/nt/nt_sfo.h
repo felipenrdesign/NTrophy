@@ -19,6 +19,13 @@
 extern "C" {
 #endif
 
+/*
+ * Tamanho máximo aceito. O PARAM.SFO de um save tem cerca de 4,8 KB, porque
+ * SAVEDATA_FILE_LIST reserva 99 entradas de 32 bytes (PPSSPP
+ * Core/Dialog/SavedataParam.cpp:52-53).
+ */
+#define NT_SFO_MAX_SIZE  (16 * 1024)
+
 #define NT_SFO_FMT_UTF8  0x0204u
 #define NT_SFO_FMT_INT   0x0404u
 #define NT_SFO_FMT_BIN   0x0004u

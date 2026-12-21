@@ -1,10 +1,33 @@
 #include "nt/nt_draw.h"
 
+/*
+ * Mistura num pixel 8888 (0xAABBGGRR) a cor rgb (0xRRGGBB) com alfa a.
+ * Mesmo arredondamento de nt_mul255, dois canais por multiplicação.
+ */
+static inline uint32_t mix8888(uint32_t d, uint32_t rgb, uint32_t a)
+{
+    uint32_t src_rb = ((rgb >> 16) & 0xFFu) | ((rgb & 0xFFu) << 16);   /* R baixo, B alto */
+    uint32_t src_g = (rgb >> 8) & 0xFFu;
+    if (a >= 255)
+        return src_rb | (src_g << 8) | (d & 0xFF000000u);
+    uint32_t inv = 255u - a;
+    uint32_t rb = (d & 0x00FF00FFu) * inv + src_rb * a + 0x00800080u;
+    rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+    uint32_t g = ((d >> 8) & 0xFFu) * inv + src_g * a + 0x80u;
+    g = ((g + (g >> 8)) >> 8) & 0xFFu;
+    return rb | (g << 8) | (d & 0xFF000000u);
+}
+
 /* Mistura a cor (não pré-multiplicada) com alfa a sobre o pixel. */
 static void blend_px(const nt_canvas_t *cv, int x, int y, uint32_t rgb, uint32_t a)
 {
     if (a == 0 || x < 0 || y < 0 || x >= cv->width || y >= cv->height)
         return;
+    if (cv->fmt == NT_PF_8888) {
+        uint32_t *d = (uint32_t *)cv->base + (size_t)y * (size_t)cv->stride + (size_t)x;
+        *d = mix8888(*d, rgb, a);
+        return;
+    }
     uint32_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
     if (a >= 255) {
         nt_canvas_put(cv, x, y, r | (g << 8) | (b << 16) | (nt_canvas_get(cv, x, y) & 0xFF000000u));
@@ -31,6 +54,17 @@ void nt_draw_rect(const nt_canvas_t *cv, int x, int y, int w, int h, uint32_t ar
     int x0 = x, y0 = y, x1 = x + w, y1 = y + h;
     clip(cv, &x0, &y0, &x1, &y1);
     uint32_t a = argb >> 24;
+    if (a == 0 || x0 >= x1 || y0 >= y1)
+        return;
+    if (cv->fmt == NT_PF_8888) {
+        uint32_t rgb = argb & 0xFFFFFFu;
+        for (int py = y0; py < y1; py++) {
+            uint32_t *d = (uint32_t *)cv->base + (size_t)py * (size_t)cv->stride;
+            for (int px = x0; px < x1; px++)
+                d[px] = mix8888(d[px], rgb, a);
+        }
+        return;
+    }
     for (int py = y0; py < y1; py++)
         for (int px = x0; px < x1; px++)
             blend_px(cv, px, py, argb & 0xFFFFFFu, a);
@@ -125,10 +159,20 @@ static int trophy_inside(int u, int v)
 #undef U
 }
 
-void nt_draw_trophy(const nt_canvas_t *cv, int x, int y, int size, uint32_t argb)
+/* Máscaras de cobertura já calculadas, por tamanho (até 32 px, 4 tamanhos). */
+#define TROPHY_MAX 32
+#define TROPHY_CACHE 4
+static struct { int size; uint8_t m[TROPHY_MAX * TROPHY_MAX]; } g_trophy[TROPHY_CACHE];
+static int g_trophy_next;
+
+static const uint8_t *trophy_mask(int size)
 {
+    for (int i = 0; i < TROPHY_CACHE; i++)
+        if (g_trophy[i].size == size)
+            return g_trophy[i].m;
+    int slot = g_trophy_next;
+    g_trophy_next = (g_trophy_next + 1) % TROPHY_CACHE;
     const int N = 4;
-    uint32_t a = argb >> 24, rgb = argb & 0xFFFFFFu;
     for (int py = 0; py < size; py++)
         for (int px = 0; px < size; px++) {
             int inside = 0;
@@ -138,7 +182,23 @@ void nt_draw_trophy(const nt_canvas_t *cv, int x, int y, int size, uint32_t argb
                     int v = ((py * N + sy) * 2 + 1) * 12 * 64 / (size * N * 2);
                     inside += trophy_inside(u, v);
                 }
-            blend_px(cv, x + px, y + py, rgb, nt_mul255((uint32_t)(inside * 255 + 8) / 16u, a));
+            g_trophy[slot].m[py * size + px] = (uint8_t)((inside * 255 + 8) / 16);
+        }
+    g_trophy[slot].size = size;
+    return g_trophy[slot].m;
+}
+
+void nt_draw_trophy(const nt_canvas_t *cv, int x, int y, int size, uint32_t argb)
+{
+    if (size <= 0 || size > TROPHY_MAX)
+        return;
+    const uint8_t *m = trophy_mask(size);
+    uint32_t a = argb >> 24, rgb = argb & 0xFFFFFFu;
+    for (int py = 0; py < size; py++)
+        for (int px = 0; px < size; px++) {
+            uint32_t c = m[py * size + px];
+            if (c != 0)
+                blend_px(cv, x + px, y + py, rgb, a >= 255 ? c : nt_mul255(c, a));
         }
 }
 

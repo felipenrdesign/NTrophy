@@ -66,6 +66,9 @@ add_library(nt_ui STATIC
 )
 target_link_libraries(nt_ui PUBLIC nt_core)
 target_compile_options(nt_ui PRIVATE ${NT_WARNINGS})
+if(PSP)
+    target_compile_options(nt_ui PRIVATE -O2)   # desenho da interface: velocidade > tamanho
+endif()
 
 # A mistura roda a cada quadro com popup: no PSP vale trocar tamanho por
 # velocidade só nesse arquivo (o resto fica com -Os).
