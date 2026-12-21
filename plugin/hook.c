@@ -16,10 +16,8 @@
  *  - sceGeDrawSync(int syncType): pspsdk src/ge/pspge.h:238, sceGe_driver
  *    0xB287BD61 (src/ge/sceGe_driver.S:57), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:616)
- *  - sceKernelDcacheInvalidateRange / sceKernelDcacheWritebackInvalidateRange:
- *    pspsdk src/user/psputils.h:83,78, UtilsForKernel 0xBFA98062 e 0x34B9FA9E
- *    (src/kernel/UtilsForKernel.S:84,81). O ARK usa a segunda em
- *    core/systemctrl/src/hooknids.c:155.
+ *  - sceKernelDcacheWritebackInvalidateAll: pspsdk src/user/psputils.h:68,
+ *    UtilsForKernel 0xB435DEC5 (src/kernel/UtilsForKernel.S:72)
  *  - sceDisplayWaitVblankStart: pspsdk src/display/pspdisplay.h:123,
  *    sceDisplay_driver 0x984C27E7 (src/display/sceDisplay_driver.S:75),
  *    remapeado no 6.60 pelo ARK (core/systemctrl/src/nid_660_data.c:479)
@@ -74,71 +72,56 @@ static void *cached_fb(void *topaddr, int stride, int bpp)
     return (void *)a;
 }
 
-/* Linhas [y0, y1) e colunas [x0, x1) do framebuffer, alinhadas à linha de cache de 64 bytes. */
-static void cache_rows(uint8_t *base, int stride_bytes, int bpp, int x0, int x1, int y0, int y1,
-                       int writeback)
-{
-    for (int y = y0; y < y1; y++) {
-        uint32_t start = (uint32_t)(base + (size_t)y * (size_t)stride_bytes + (size_t)x0 * (size_t)bpp);
-        uint32_t end = (uint32_t)(base + (size_t)y * (size_t)stride_bytes + (size_t)x1 * (size_t)bpp);
-        start &= ~63u;
-        end = (end + 63u) & ~63u;
-        if (writeback)
-            sceKernelDcacheWritebackInvalidateRange((void *)start, end - start);
-        else
-            sceKernelDcacheInvalidateRange((void *)start, end - start);
-    }
-}
-
-static void draw_overlay(const nt_overlay_t *ov, void *topaddr, int bufferwidth, int pixelformat,
-                         int wait_ge)
+/*
+ * Desenha o quadro f do popup no framebuffer. Retorna os pixels alterados,
+ * ou -1 se o framebuffer foi recusado.
+ *
+ * Cache: um writeback+invalidate do cache inteiro (16 KB) antes, para não ler
+ * linhas antigas da VRAM, e outro depois, para a escrita chegar à VRAM. São
+ * 2 chamadas, contra 88 quando era feito linha a linha.
+ */
+static int draw_frame(const nt_overlay_t *ov, const nt_overlay_frame_t *f,
+                      void *topaddr, int bufferwidth, int pixelformat, int wait_ge)
 {
     int bpp = nt_pixfmt_bpp(pixelformat);
     void *fb = (bpp != 0 && bufferwidth >= NT_SCREEN_W && bufferwidth <= 1024)
                    ? cached_fb(topaddr, bufferwidth, bpp) : 0;
-    if (fb == 0) {
-        g_draw_stats.skipped++;
-        return;
-    }
+    if (fb == 0)
+        return -1;
 
     uint32_t t0 = sceKernelGetSystemTimeLow();
-    nt_overlay_frame_t f = nt_overlay_frame(ov, t0);
-    if (!f.visible)
-        return;
-
     /*
-     * Espera o GE terminar: o jogo pode entregar o buffer antes de o GE
-     * acabar de desenhar nele, e o GE apagaria o popup (GTA VCS, D-016).
-     * Fora de contexto de thread a chamada falha e o quadro é pulado.
+     * Espera o GE terminar (modo 2, D-016). Fora de contexto de thread a
+     * chamada falha e o quadro é recusado.
      */
-    if (wait_ge && sceGeDrawSync(PSP_GE_LIST_DONE) < 0) {
-        g_draw_stats.skipped++;
-        return;
-    }
+    if (wait_ge && sceGeDrawSync(PSP_GE_LIST_DONE) < 0)
+        return -1;
     uint32_t t1 = sceKernelGetSystemTimeLow();
 
-    int x0 = f.x < 0 ? 0 : f.x;
-    int x1 = f.x + NT_POPUP_W > NT_SCREEN_W ? NT_SCREEN_W : f.x + NT_POPUP_W;
-    int y0 = f.y < 0 ? 0 : f.y;
-    int y1 = f.y + NT_POPUP_H > NT_SCREEN_H ? NT_SCREEN_H : f.y + NT_POPUP_H;
-    if (x0 >= x1 || y0 >= y1)
-        return;
-
-    const int stride_bytes = bufferwidth * bpp;
-    cache_rows((uint8_t *)fb, stride_bytes, bpp, x0, x1, y0, y1, 0);
+    sceKernelDcacheWritebackInvalidateAll();
     nt_canvas_t cv = { fb, NT_SCREEN_W, NT_SCREEN_H, bufferwidth, pixelformat };
-    int n = nt_canvas_blend(&cv, f.x, f.y, &ov->image, f.opacity);
-    cache_rows((uint8_t *)fb, stride_bytes, bpp, x0, x1, y0, y1, 1);
+    int n = nt_canvas_blend(&cv, f->x, f->y, &ov->image, f->opacity);
+    sceKernelDcacheWritebackInvalidateAll();
 
     if (n > 0) {
-        uint32_t t2 = sceKernelGetSystemTimeLow();
-        uint32_t dt = t2 - t1;
+        uint32_t dt = sceKernelGetSystemTimeLow() - t1;
         g_draw_stats.frames++;
         g_draw_stats.sum_us += dt;
         if (dt > g_draw_stats.max_us)
             g_draw_stats.max_us = dt;
         g_draw_stats.ge_wait_sum_us += t1 - t0;
     }
+    return n;
+}
+
+static void draw_overlay(const nt_overlay_t *ov, void *topaddr, int bufferwidth, int pixelformat,
+                         int wait_ge)
+{
+    nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
+    if (!f.visible)
+        return;
+    if (draw_frame(ov, &f, topaddr, bufferwidth, pixelformat, wait_ge) < 0)
+        g_draw_stats.skipped++;
 }
 
 static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int sync)
@@ -156,22 +139,55 @@ static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int
 }
 
 /*
- * Modo vblank: logo no início do retraço vertical, desenha no buffer que
- * acabou de entrar na tela. O GE já terminou esse buffer (o jogo só troca
- * para um buffer pronto) e ainda não voltou a desenhar nele. Cada buffer
- * recebe o popup uma vez: se o jogo não trocou de buffer, não redesenha,
- * para não somar a translucidez duas vezes.
+ * Modo vblank: no início de cada vblank, desenha no buffer que acabou de
+ * entrar na tela, lido com sceDisplayGetFrameBuf. Funciona com troca de
+ * buffer (GTA VCS) e com buffer único, sem chamadas de troca (Midnight Club).
+ *
+ * Para não misturar o popup duas vezes no mesmo buffer (o que deixaria a
+ * translucidez mais escura), cada buffer guarda 4 pixels de controle
+ * depois do desenho. Se no vblank seguinte os 4 continuam iguais e o popup
+ * não mudou, o jogo não redesenhou o buffer e o popup já está lá.
  */
+#define NT_PROBES     4
+#define NT_TRACKED    4
+
+typedef struct {
+    uint32_t addr;
+    int x, y;
+    unsigned opacity;
+    uint32_t px[NT_PROBES];
+} nt_tracked_fb_t;
+
+static const int k_probe_xy[NT_PROBES][2] = { { 60, 6 }, { 130, 22 }, { 200, 38 }, { 245, 12 } };
+
+static uint32_t read_px(void *fb, int stride, int fmt, int x, int y)
+{
+    if (x < 0 || y < 0 || x >= NT_SCREEN_W || y >= NT_SCREEN_H)
+        return 0;
+    /* Leitura pelo espelho sem cache: o valor que está mesmo na VRAM. */
+    uint32_t a = ((uint32_t)fb & 0x1FFFFFFFu) | 0x40000000u;
+    if (fmt == NT_PF_8888)
+        return ((volatile uint32_t *)a)[(size_t)y * (size_t)stride + (size_t)x];
+    return ((volatile uint16_t *)a)[(size_t)y * (size_t)stride + (size_t)x];
+}
+
+static void read_probes(void *fb, int stride, int fmt, int x, int y, uint32_t out[NT_PROBES])
+{
+    for (int i = 0; i < NT_PROBES; i++)
+        out[i] = read_px(fb, stride, fmt, x + k_probe_xy[i][0], y + k_probe_xy[i][1]);
+}
+
 int nt_vblank_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
-    void *last_addr = 0;
-    uint32_t last_calls = 0;
+    static nt_tracked_fb_t tracked[NT_TRACKED];
+    int next_slot = 0;
     for (;;) {
         const nt_overlay_t *ov = g_ov;
         if (ov == 0 || !ov->active || g_draw_mode != NT_DRAW_VBLANK) {
-            last_addr = 0;
+            for (int i = 0; i < NT_TRACKED; i++)
+                tracked[i].addr = 0;
             sceKernelDelayThread(10000);
             continue;
         }
@@ -180,12 +196,37 @@ int nt_vblank_thread(SceSize args, void *argp)
         int bw = 0, fmt = 0;
         if (sceDisplayGetFrameBuf(&addr, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE) < 0 || addr == 0)
             continue;
-        uint32_t calls = g_draw_stats.calls;
-        if (addr == last_addr && calls == last_calls)
+        nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
+        if (!f.visible)
             continue;
-        last_addr = addr;
-        last_calls = calls;
-        draw_overlay(ov, addr, bw, fmt, 0);
+
+        nt_tracked_fb_t *t = 0;
+        for (int i = 0; i < NT_TRACKED; i++)
+            if (tracked[i].addr == (uint32_t)addr) { t = &tracked[i]; break; }
+        if (t != 0 && t->x == f.x && t->y == f.y && t->opacity == f.opacity) {
+            uint32_t now[NT_PROBES];
+            read_probes(addr, bw, fmt, f.x, f.y, now);
+            int same = 1;
+            for (int i = 0; i < NT_PROBES; i++)
+                if (now[i] != t->px[i]) { same = 0; break; }
+            if (same)
+                continue;   /* buffer não foi redesenhado: o popup continua lá */
+        }
+
+        int n = draw_frame(ov, &f, addr, bw, fmt, 0);
+        if (n < 0) {
+            g_draw_stats.skipped++;
+            continue;
+        }
+        if (t == 0) {
+            t = &tracked[next_slot];
+            next_slot = (next_slot + 1) % NT_TRACKED;
+        }
+        t->addr = (uint32_t)addr;
+        t->x = f.x;
+        t->y = f.y;
+        t->opacity = f.opacity;
+        read_probes(addr, bw, fmt, f.x, f.y, t->px);
     }
     return 0;
 }
