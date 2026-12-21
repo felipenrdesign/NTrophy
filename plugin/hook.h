@@ -31,9 +31,12 @@ enum {
     NT_DRAW_FRAME_GE = 1,   /* no hook, esperando o GE terminar */
     NT_DRAW_VBLANK   = 2,   /* numa thread, no início do vblank, no buffer em tela */
     NT_DRAW_GE_END   = 3,   /* quando o jogo espera o GE terminar o quadro */
-    NT_DRAW_MODES    = 4
+    NT_DRAW_AUTO     = 4,   /* vblank se o jogo troca de buffer, fim do GE se não */
+    NT_DRAW_MODES    = 5
 };
 extern volatile int g_draw_mode;
+/* Modo automático: 1 = jogo com troca de buffer (desenho no vblank). */
+extern volatile int g_auto_swap;
 
 /* 1 quando o jogo está fechando (hook de sceKernelExitGame). */
 extern volatile int g_stopping;

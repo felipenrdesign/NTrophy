@@ -34,6 +34,9 @@
  *    0x9C (FRAME_BUF_PTR), 0x9D (FRAME_BUF_WIDTH) e 0xD2 (FRAMEBUF_PIX_FORMAT):
  *    pspsdk src/gu/guInternal.h:396,398,505; codificação do endereço em
  *    src/gu/sceGuDrawBuffer.c:33-34.
+ *  - pspSdkSetK1: pspsdk src/sdk/pspsdk.h:276. Zerar o k1 dentro de um hook
+ *    chamado pelo jogo, para funções de driver aceitarem ponteiros do kernel
+ *    (mesmo padrão do ARK-4 em core/compat/pentazemin/io_patch.c:238).
  *  - sceKernelExitGame: LoadExecForUser 0x05572A5F (pspsdk
  *    src/user/LoadExecForUser.S:15), no módulo "sceLoadExec". Mesma busca no
  *    ARK-4: core/compat/vita/syspatch.c:183.
@@ -48,6 +51,7 @@
 #include <pspge.h>
 #include <psputils.h>
 #include <pspdisplay.h>
+#include <pspsdk.h>
 
 /*
  * Declarações copiadas de ARK-4 common/include/systemctrl.h:400 e :499.
@@ -111,7 +115,27 @@ nt_draw_stats_t g_draw_stats;
 
 static set_frame_buf_t g_orig;
 static const nt_overlay_t *g_ov;
-volatile int g_draw_mode = NT_DRAW_GE_END;
+volatile int g_draw_mode = NT_DRAW_AUTO;
+
+/*
+ * Modo automático: 1 se o jogo troca de buffer com frequência (como o GTA
+ * VCS), e aí vale o desenho no vblank; 0 em jogos de buffer único (como o
+ * Midnight Club), e aí vale o desenho no fim do GE. Medido pela thread de
+ * vblank a cada 500 ms.
+ */
+volatile int g_auto_swap;
+
+static int vblank_active(void)
+{
+    int m = g_draw_mode;
+    return m == NT_DRAW_VBLANK || (m == NT_DRAW_AUTO && g_auto_swap);
+}
+
+static int ge_end_active(void)
+{
+    int m = g_draw_mode;
+    return m == NT_DRAW_GE_END || (m == NT_DRAW_AUTO && !g_auto_swap);
+}
 
 /*
  * Aceita só framebuffers na VRAM (0x04000000, 2 MB) ou na RAM de usuário
@@ -193,8 +217,11 @@ static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int
     remember_fb(topaddr);
     int mode = g_draw_mode;
     if (!g_stopping && ov != 0 && ov->active && topaddr != 0
-        && (mode == NT_DRAW_FRAME || mode == NT_DRAW_FRAME_GE))
+        && (mode == NT_DRAW_FRAME || mode == NT_DRAW_FRAME_GE)) {
+        unsigned int k1 = pspSdkSetK1(0);
         draw_overlay(ov, topaddr, bufferwidth, pixelformat, mode == NT_DRAW_FRAME_GE);
+        pspSdkSetK1(k1);
+    }
     return g_orig(topaddr, bufferwidth, pixelformat, sync);
 }
 
@@ -304,13 +331,27 @@ static void draw_on_screen_buffer(int need_ge_idle, int is_repair)
     draw_if_needed(addr, bw, fmt, need_ge_idle, is_repair);
 }
 
+static void update_auto_swap(void)
+{
+    static uint32_t last_t, last_calls;
+    uint32_t now = sceKernelGetSystemTimeLow();
+    if (now - last_t < 500000u)
+        return;
+    uint32_t calls = g_draw_stats.calls;
+    /* 5 ou mais trocas em 500 ms: o jogo troca de buffer a cada quadro. */
+    g_auto_swap = (calls - last_calls) >= 5u;
+    last_t = now;
+    last_calls = calls;
+}
+
 int nt_vblank_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
     while (!g_stopping) {
+        update_auto_swap();
         const nt_overlay_t *ov = g_ov;
-        if (ov == 0 || !ov->active || g_draw_mode != NT_DRAW_VBLANK) {
+        if (ov == 0 || !ov->active || !vblank_active()) {
             if (ov == 0 || !ov->active)
                 for (int i = 0; i < NT_TRACKED; i++)
                     g_tracked[i].addr = 0;
@@ -351,10 +392,12 @@ static volatile int g_ge_end_busy;
 static void after_ge_sync(void)
 {
     const nt_overlay_t *ov = g_ov;
-    if (g_stopping || g_draw_mode != NT_DRAW_GE_END || ov == 0 || !ov->active || g_ge_end_busy)
+    if (g_stopping || !ge_end_active() || ov == 0 || !ov->active || g_ge_end_busy)
         return;
     g_ge_end_busy = 1;
     g_draw_busy = 1;
+    /* Chamado pelo jogo: k1 de usuário faria o driver recusar ponteiros do kernel. */
+    unsigned int k1 = pspSdkSetK1(0);
     if (!g_stopping && sceGeDrawSync(1) == PSP_GE_LIST_DONE) {
         uint32_t fbp = sceGeGetCmd(GE_CMD_FBP) & 0xFFFFFFu;
         uint32_t fbw = sceGeGetCmd(GE_CMD_FBW) & 0xFFFFFFu;
@@ -371,6 +414,7 @@ static void after_ge_sync(void)
             draw_on_screen_buffer(0, 0);
         }
     }
+    pspSdkSetK1(k1);
     g_draw_busy = 0;
     g_ge_end_busy = 0;
 }
