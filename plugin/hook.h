@@ -14,6 +14,8 @@ typedef struct {
     volatile uint32_t max_us;
     volatile uint32_t ge_wait_sum_us;   /* espera pelo GE antes de desenhar */
     volatile uint32_t repairs;          /* redesenhos no meio do quadro (modo vblank) */
+    volatile uint32_t ge_end_back;      /* modo 4: fim do GE num buffer de troca */
+    volatile uint32_t ge_end_screen;    /* modo 4: fim do GE, desenho no buffer em tela */
     volatile uint32_t skipped;    /* quadros com framebuffer recusado */
     volatile uint32_t last_addr;
     volatile uint32_t last_stride;
@@ -28,7 +30,8 @@ enum {
     NT_DRAW_FRAME    = 0,   /* no hook de troca de buffer, sem esperar o GE */
     NT_DRAW_FRAME_GE = 1,   /* no hook, esperando o GE terminar */
     NT_DRAW_VBLANK   = 2,   /* numa thread, no início do vblank, no buffer em tela */
-    NT_DRAW_MODES    = 3
+    NT_DRAW_GE_END   = 3,   /* quando o jogo espera o GE terminar o quadro */
+    NT_DRAW_MODES    = 4
 };
 extern volatile int g_draw_mode;
 
@@ -36,6 +39,8 @@ extern volatile int g_draw_mode;
 extern volatile int g_stopping;
 /* 1 se o hook de saída foi instalado. */
 extern int g_exit_hook_ok;
+/* 1 se os hooks de sceGeDrawSync e sceGeListSync foram instalados. */
+extern int g_ge_hook_ok;
 
 /* Thread do modo vblank (criada pelo plugin com prioridade alta). */
 int nt_vblank_thread(unsigned int args, void *argp);

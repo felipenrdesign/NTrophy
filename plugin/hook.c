@@ -26,6 +26,14 @@
  *    (nid_660_data.c:470). sync 0 (PSP_DISPLAY_SETBUF_IMMEDIATE) = buffer na tela.
  *  - sceDisplayGetVcount: pspsdk src/display/pspdisplay.h:118, sceDisplay_driver
  *    0x9C6EAAD7, remapeado (nid_660_data.c:474)
+ *  - sceGeDrawSync / sceGeListSync (usuário): biblioteca "sceGe_user" do
+ *    módulo "sceGE_Manager", NIDs 0xB287BD61 e 0x03444EB4 (ARK-4
+ *    contrib/psplibdoc_660.xml:4255,4404,4448; pspsdk src/ge/sceGe_user.S:45,48)
+ *  - sceGeGetCmd: pspsdk src/ge/pspge.h:99, sceGe_driver 0xDC93CFEF
+ *    (src/ge/sceGe_driver.S:30), remapeado (nid_660_data.c:607). Comandos
+ *    0x9C (FRAME_BUF_PTR), 0x9D (FRAME_BUF_WIDTH) e 0xD2 (FRAMEBUF_PIX_FORMAT):
+ *    pspsdk src/gu/guInternal.h:396,398,505; codificação do endereço em
+ *    src/gu/sceGuDrawBuffer.c:33-34.
  *  - sceKernelExitGame: LoadExecForUser 0x05572A5F (pspsdk
  *    src/user/LoadExecForUser.S:15), no módulo "sceLoadExec". Mesma busca no
  *    ARK-4: core/compat/vita/syspatch.c:183.
@@ -52,6 +60,11 @@ void sctrlHENPatchSyscall(void *addr, void *newaddr);
 
 #define NT_SETFRAMEBUF_NID 0x289D82FE
 #define NT_EXITGAME_NID    0x05572A5F
+#define NT_GE_DRAWSYNC_NID 0xB287BD61
+#define NT_GE_LISTSYNC_NID 0x03444EB4
+#define GE_CMD_FBP         0x9C
+#define GE_CMD_FBW         0x9D
+#define GE_CMD_PSM         0xD2
 
 typedef int (*set_frame_buf_t)(void *topaddr, int bufferwidth, int pixelformat, int sync);
 typedef void (*exit_game_t)(void);
@@ -63,11 +76,42 @@ int g_exit_hook_ok;
 static volatile int g_draw_busy;
 static exit_game_t g_orig_exit;
 
+typedef int (*ge_draw_sync_t)(int sync_type);
+typedef int (*ge_list_sync_t)(int qid, int sync_type);
+static ge_draw_sync_t g_orig_drawsync;
+static ge_list_sync_t g_orig_listsync;
+int g_ge_hook_ok;
+
+/* Buffers que o jogo já mandou para a tela (endereços sem os bits de cache). */
+#define NT_KNOWN_FB 4
+static volatile uint32_t g_known_fb[NT_KNOWN_FB];
+static int g_known_next;
+
+static void remember_fb(void *topaddr)
+{
+    uint32_t a = (uint32_t)topaddr & 0x1FFFFFFFu;
+    if (a == 0)
+        return;
+    for (int i = 0; i < NT_KNOWN_FB; i++)
+        if (g_known_fb[i] == a)
+            return;
+    g_known_fb[g_known_next] = a;
+    g_known_next = (g_known_next + 1) % NT_KNOWN_FB;
+}
+
+static int is_known_fb(uint32_t a)
+{
+    for (int i = 0; i < NT_KNOWN_FB; i++)
+        if (g_known_fb[i] == a)
+            return 1;
+    return 0;
+}
+
 nt_draw_stats_t g_draw_stats;
 
 static set_frame_buf_t g_orig;
 static const nt_overlay_t *g_ov;
-volatile int g_draw_mode = NT_DRAW_VBLANK;
+volatile int g_draw_mode = NT_DRAW_GE_END;
 
 /*
  * Aceita só framebuffers na VRAM (0x04000000, 2 MB) ou na RAM de usuário
@@ -146,8 +190,10 @@ static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int
     g_draw_stats.last_stride = (uint32_t)bufferwidth;
     g_draw_stats.last_fmt = (uint32_t)pixelformat;
     g_draw_stats.last_sync = (uint32_t)sync;
+    remember_fb(topaddr);
     int mode = g_draw_mode;
-    if (!g_stopping && ov != 0 && ov->active && topaddr != 0 && mode != NT_DRAW_VBLANK)
+    if (!g_stopping && ov != 0 && ov->active && topaddr != 0
+        && (mode == NT_DRAW_FRAME || mode == NT_DRAW_FRAME_GE))
         draw_overlay(ov, topaddr, bufferwidth, pixelformat, mode == NT_DRAW_FRAME_GE);
     return g_orig(topaddr, bufferwidth, pixelformat, sync);
 }
@@ -191,15 +237,19 @@ static void read_probes(void *fb, int stride, int fmt, int x, int y, uint32_t ou
         out[i] = read_px(fb, stride, fmt, x + k_probe_xy[i][0], y + k_probe_xy[i][1]);
 }
 
-/* Desenha (ou redesenha) o popup no buffer em tela, se for preciso. */
-static void vblank_pass(nt_tracked_fb_t *tracked, int *next_slot, int need_ge_idle)
+static nt_tracked_fb_t g_tracked[NT_TRACKED];
+static int g_tracked_next;
+
+/*
+ * Desenha (ou redesenha) o popup no buffer addr, se ele ainda não tem o
+ * popup deste instante. need_ge_idle: só desenha com o GE parado.
+ */
+static void draw_if_needed(void *addr, int bw, int fmt, int need_ge_idle, int is_repair)
 {
+    nt_tracked_fb_t *tracked = g_tracked;
+    int *next_slot = &g_tracked_next;
     const nt_overlay_t *ov = g_ov;
-    if (ov == 0 || !ov->active)
-        return;
-    void *addr = 0;
-    int bw = 0, fmt = 0;
-    if (sceDisplayGetFrameBuf(&addr, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE) < 0 || addr == 0)
+    if (ov == 0 || !ov->active || addr == 0)
         return;
     nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
     if (!f.visible)
@@ -226,7 +276,7 @@ static void vblank_pass(nt_tracked_fb_t *tracked, int *next_slot, int need_ge_id
         g_draw_stats.skipped++;
         return;
     }
-    if (need_ge_idle)
+    if (is_repair)
         g_draw_stats.repairs++;
     if (t == 0) {
         t = &tracked[*next_slot];
@@ -245,17 +295,25 @@ static void vblank_pass(nt_tracked_fb_t *tracked, int *next_slot, int need_ge_id
  * o Midnight Club, escrevem na tela depois do vblank) e redesenha assim que
  * o GE para.
  */
+static void draw_on_screen_buffer(int need_ge_idle, int is_repair)
+{
+    void *addr = 0;
+    int bw = 0, fmt = 0;
+    if (sceDisplayGetFrameBuf(&addr, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE) < 0 || addr == 0)
+        return;
+    draw_if_needed(addr, bw, fmt, need_ge_idle, is_repair);
+}
+
 int nt_vblank_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
-    static nt_tracked_fb_t tracked[NT_TRACKED];
-    int next_slot = 0;
     while (!g_stopping) {
         const nt_overlay_t *ov = g_ov;
         if (ov == 0 || !ov->active || g_draw_mode != NT_DRAW_VBLANK) {
-            for (int i = 0; i < NT_TRACKED; i++)
-                tracked[i].addr = 0;
+            if (ov == 0 || !ov->active)
+                for (int i = 0; i < NT_TRACKED; i++)
+                    g_tracked[i].addr = 0;
             sceKernelDelayThread(10000);
             continue;
         }
@@ -264,19 +322,73 @@ int nt_vblank_thread(SceSize args, void *argp)
 
         g_draw_busy = 1;
         if (!g_stopping)
-            vblank_pass(tracked, &next_slot, 0);
+            draw_on_screen_buffer(0, 0);
         g_draw_busy = 0;
 
         while (!g_stopping && sceDisplayGetVcount() == vc) {
             sceKernelDelayThread(1000);
             g_draw_busy = 1;
             if (!g_stopping && sceDisplayGetVcount() == vc)
-                vblank_pass(tracked, &next_slot, 1);
+                draw_on_screen_buffer(1, 1);
             g_draw_busy = 0;
         }
     }
     sceKernelExitDeleteThread(0);
     return 0;
+}
+
+/*
+ * Modo 4 (fim do GE): o jogo esperou o GE terminar. Se o GE está parado, o
+ * quadro que ele desenhou está completo e ainda não foi mostrado (ou, em
+ * jogos de buffer único, acabou de ser copiado para a tela). Desenha ali:
+ *  - no buffer de desenho do GE, se for um dos buffers que o jogo já mandou
+ *    para a tela (troca de buffer, como no GTA VCS);
+ *  - senão, no buffer em tela (buffer único, como no Midnight Club).
+ * Roda na thread do jogo, que espera os cerca de 1,5 ms do desenho.
+ */
+static volatile int g_ge_end_busy;
+
+static void after_ge_sync(void)
+{
+    const nt_overlay_t *ov = g_ov;
+    if (g_stopping || g_draw_mode != NT_DRAW_GE_END || ov == 0 || !ov->active || g_ge_end_busy)
+        return;
+    g_ge_end_busy = 1;
+    g_draw_busy = 1;
+    if (!g_stopping && sceGeDrawSync(1) == PSP_GE_LIST_DONE) {
+        uint32_t fbp = sceGeGetCmd(GE_CMD_FBP) & 0xFFFFFFu;
+        uint32_t fbw = sceGeGetCmd(GE_CMD_FBW) & 0xFFFFFFu;
+        uint32_t psm = sceGeGetCmd(GE_CMD_PSM) & 0x3u;
+        uint32_t addr = fbp | ((fbw & 0xFF0000u) << 8);
+        if (addr < 0x00200000u)
+            addr += 0x04000000u;   /* o GU usa endereços relativos à VRAM */
+        addr &= 0x1FFFFFFFu;
+        if (is_known_fb(addr)) {
+            g_draw_stats.ge_end_back++;
+            draw_if_needed((void *)addr, (int)(fbw & 0x7FFu), (int)psm, 0, 0);
+        } else {
+            g_draw_stats.ge_end_screen++;
+            draw_on_screen_buffer(0, 0);
+        }
+    }
+    g_draw_busy = 0;
+    g_ge_end_busy = 0;
+}
+
+static int hook_GeDrawSync(int sync_type)
+{
+    int r = g_orig_drawsync(sync_type);
+    if (sync_type == 0)
+        after_ge_sync();
+    return r;
+}
+
+static int hook_GeListSync(int qid, int sync_type)
+{
+    int r = g_orig_listsync(qid, sync_type);
+    if (sync_type == 0)
+        after_ge_sync();
+    return r;
 }
 
 /*
@@ -306,6 +418,16 @@ int nt_hook_install(const nt_overlay_t *ov)
         sctrlHENPatchSyscall((void *)ex, (void *)hook_ExitGame);
         g_exit_hook_ok = 1;
     }
+
+    unsigned int ds = sctrlHENFindFunction("sceGE_Manager", "sceGe_user", NT_GE_DRAWSYNC_NID);
+    unsigned int ls = sctrlHENFindFunction("sceGE_Manager", "sceGe_user", NT_GE_LISTSYNC_NID);
+    if (ds != 0 && ls != 0) {
+        g_orig_drawsync = (ge_draw_sync_t)ds;
+        g_orig_listsync = (ge_list_sync_t)ls;
+        sctrlHENPatchSyscall((void *)ds, (void *)hook_GeDrawSync);
+        sctrlHENPatchSyscall((void *)ls, (void *)hook_GeListSync);
+        g_ge_hook_ok = 1;
+    }
     return 0;
 }
 
@@ -317,4 +439,6 @@ void nt_hook_reset_stats(void)
     g_draw_stats.skipped = 0;
     g_draw_stats.ge_wait_sum_us = 0;
     g_draw_stats.repairs = 0;
+    g_draw_stats.ge_end_back = 0;
+    g_draw_stats.ge_end_screen = 0;
 }

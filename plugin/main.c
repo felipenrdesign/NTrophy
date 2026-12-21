@@ -2,7 +2,7 @@
  * NTrophy - plugin de kernel (marco M1).
  *
  * Instala o hook de vídeo e mostra popups de teste com L + R + baixo (direcional).
- * L + R + cima troca o modo de desenho (diagnóstico, D-017).
+ * L + R + cima troca o modo de desenho (diagnóstico, D-017 e D-020).
  * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
@@ -45,7 +45,7 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 #define NT_VBLANK_PRIORITY 0x11
 #define NT_VBLANK_STACK    0x2000
 
-static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank" };
+static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE" };
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;
@@ -170,6 +170,10 @@ static void log_stats(void)
     nt_line_uint(&l, s.frames ? s.ge_wait_sum_us / s.frames : 0);
     nt_line_str(&l, " us, reparos ");
     nt_line_uint(&l, s.repairs);
+    nt_line_str(&l, ", fim do GE troca/tela ");
+    nt_line_uint(&l, s.ge_end_back);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, s.ge_end_screen);
     nt_line_str(&l, ", recusados ");
     nt_line_uint(&l, s.skipped);
     nt_line_str(&l, ", fb ");
@@ -193,6 +197,8 @@ static void log_boot(int model)
     nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
     nt_line_str(&l, ", saida ");
     nt_line_str(&l, g_exit_hook_ok ? "ok" : "FALHOU");
+    nt_line_str(&l, ", ge ");
+    nt_line_str(&l, g_ge_hook_ok ? "ok" : "FALHOU");
     nt_line_str(&l, ", modo inicial ");
     nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
     nt_line_str(&l, " ");
