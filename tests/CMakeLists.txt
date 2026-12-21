@@ -1,14 +1,39 @@
 # Testes de host (ESPECIFICACAO.md, seção 14). Rodam com ASan e UBSan.
 
+add_library(nt_fakefs STATIC fakefs.c)
+target_link_libraries(nt_fakefs PUBLIC nt_core)
+target_include_directories(nt_fakefs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(nt_fakefs PRIVATE ${NT_WARNINGS})
+
 function(nt_add_test name)
     add_executable(${name} ${name}.c)
-    target_link_libraries(${name} PRIVATE nt_core)
+    target_link_libraries(${name} PRIVATE nt_core nt_fakefs)
     target_compile_options(${name} PRIVATE ${NT_WARNINGS})
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
 nt_add_test(test_crc32)
 nt_add_test(test_platform)
+nt_add_test(test_pixel)
+nt_add_test(test_font)
+nt_add_test(test_overlay)
+nt_add_test(test_trophy)
+nt_add_test(test_journal)
+nt_add_test(test_store)
+nt_add_test(test_fuzz)
+
+# Fuzzing guiado por cobertura (clang): cmake -DNTROPHY_FUZZ=ON
+#   ./build-host/tests/fuzz_trophy -max_total_time=60
+if(NTROPHY_FUZZ)
+    foreach(target fuzz_trophy fuzz_journal)
+        add_executable(${target} fuzz/${target}.c)
+        target_link_libraries(${target} PRIVATE nt_core)
+        target_compile_options(${target} PRIVATE -fsanitize=fuzzer)
+        target_link_options(${target} PRIVATE -fsanitize=fuzzer)
+    endforeach()
+endif()
+
+add_subdirectory(popup)
 
 add_test(NAME core_no_pspsdk
     COMMAND ${CMAKE_COMMAND} -DCORE_DIR=${PROJECT_SOURCE_DIR}/core

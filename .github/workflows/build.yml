@@ -18,12 +18,33 @@ jobs:
         cc: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
+      # Só o stb é usado no host (gerador de fonte e PNGs); o ARK-4 tem ~100 MB.
+      - name: Submódulos
+        run: git submodule update --init --depth 1 third_party/stb
       - name: Configurar
         run: CC=${{ matrix.cc }} cmake -S . -B build-host -DNTROPHY_HOST=ON
       - name: Compilar
         run: cmake --build build-host --parallel
       - name: Testar
         run: ctest --test-dir build-host --output-on-failure
+
+  fuzz:
+    name: fuzz (libFuzzer, 60 s por alvo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submódulos
+        run: git submodule update --init --depth 1 third_party/stb
+      - name: Compilar
+        run: |
+          CC=clang cmake -S . -B build-fuzz -DNTROPHY_FUZZ=ON
+          cmake --build build-fuzz --target fuzz_trophy fuzz_journal --parallel
+      - name: Rodar
+        run: |
+          # Cópias das sementes: o libFuzzer acrescenta entradas novas ao diretório.
+          cp -r tests/fuzz/corpus_trophy /tmp/ct && cp -r tests/fuzz/corpus_journal /tmp/cj
+          ./build-fuzz/tests/fuzz_trophy -max_total_time=60 -max_len=4096 /tmp/ct
+          ./build-fuzz/tests/fuzz_journal -max_total_time=60 -max_len=4096 /tmp/cj
 
   psp:
     name: psp (pspdev)
@@ -35,8 +56,12 @@ jobs:
           if command -v apk >/dev/null; then apk add --no-cache git cmake make; fi
           psp-gcc --version | head -n 1
           cmake --version | head -n 1
-      # Os submódulos ainda não são usados pelo build (entram a partir do M1).
       - uses: actions/checkout@v4
+      # O plugin usa os headers e stubs do SystemCtrl do ARK-4.
+      - name: Submódulos
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 third_party/ark4
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar

@@ -212,22 +212,23 @@ O código acima é só um guia de forma. Nomes e assinaturas devem ser conferido
 
 ## 7. Popup de troféu
 
-O popup segue a linguagem do PS3 e do PS4: pílula escura e translúcida no canto da tela, ícone à esquerda, duas linhas de texto e entrada discreta.
+O popup segue a linguagem do PS3: faixa escura e translúcida que entra pela lateral da tela, ícone à esquerda e duas linhas de texto. Layout revisado em 21/12/2026 (docs/DECISOES.md, D-011).
 
 | Elemento | Especificação |
 | --- | --- |
-| Tamanho | 236×44 px, cantos de 6 px (tela de 480×272) |
-| Posição padrão | Canto superior esquerdo, margem de 10 px (estilo PS4) |
-| Posições opcionais | Superior direito (estilo PS3), superior central, inferior central |
-| Fundo | #15171C com 88% de opacidade e borda de 1 px em branco a 10% |
-| Ícone | Badge do RA em 36×36 px, cantos de 4 px, pré-processado pelo gerenciador |
-| Linha 1 | Título da conquista, #F2F2F2, 12 px, com reticências se não couber |
-| Linha 2 | “Troféu desbloqueado · 10 pts”, #A9ADB5, 9 px |
-| Tier | Troféu vetorial de 12 px à direita, na cor do tier |
-| Cores | Bronze #B87333, prata #C0C5CE, ouro #D4AF37, platina #8FD3E8 |
-| Animação | Entra deslizando 12 px com fade em 250 ms, fica 4 s, sai em 300 ms |
+| Tamanho | 256×44 px, cantos retos (tela de 480×272) |
+| Posição padrão | Encostado na borda esquerda, a 10 px do topo; entra e sai pela esquerda |
+| Posições opcionais | Encostado na borda direita (entra pela direita), superior central, inferior central |
+| Fundo | #15171C com 88% de opacidade e contorno de 1 px em branco a 10%, sem contorno no lado encostado na tela |
+| Ícone | Badge do RA em 36×36 px, pré-processado pelo gerenciador |
+| Ícone padrão | Sem badge: degradê claro (branco para cinza-azulado, como a tela de início do PSP) com o troféu na cor do fundo do popup, igual para todos os tiers |
+| Linha 1 | “Troféu Conquistado!” (“Trophy Earned!”), #F2F2F2, 12 px |
+| Linha 2 | Troféu do tier (12 px, na cor do tier) seguido do nome da conquista, #D5D8DE, 12 px, com reticências se não couber |
+| Fonte | M PLUS 1p (SIL OFL), Bold na linha 1 e Medium na linha 2 |
+| Cores do tier | Bronze #B87333, prata #C0C5CE, ouro #D4AF37, platina #8FD3E8 |
+| Animação | Entra deslizando da borda com fade em 250 ms, fica 4 s, sai em 300 ms |
 | Fila | Até 5 pendentes, com 400 ms entre popups |
-| Platina | Popup de duas linhas, “Platina conquistada” com o nome do jogo |
+| Platina | Mesmo popup, com o nome do jogo na linha 2 e o troféu de platina |
 
 ### Tiers
 
@@ -235,7 +236,7 @@ Pontos do RA de 0 a 5 valem bronze, 10 vale prata e 25 ou mais vale ouro. A plat
 
 ### Renderização
 
-- **Fonte:** atlas antialiased gerado no build a partir de uma TTF livre (como Noto Sans ou Inter) com stb\_truetype, cobrindo Latin-1 para os acentos do português.
+- **Fonte:** atlas antialiased gerado a partir de uma TTF livre (M PLUS 1p) com stb\_truetype, cobrindo Latin-1 para os acentos do português. A altura-x é alinhada ao pixel para o texto ficar nítido na densidade da tela do PSP.
 - **Blend:** alpha por pixel nos quatro formatos (565, 5551, 4444, 8888), cada um testado contra imagens de referência.
 - **Tempo:** medido com `sceKernelGetSystemTimeLow`, não por contagem de frames, para manter a duração em jogos a 30 fps.
 - **Stride:** respeitar `bufferwidth`, que pode ser maior que 480 pixels.
@@ -334,6 +335,8 @@ O gerenciador é o único agente de sincronização. O plugin nunca usa a rede.
 ## 10. Homebrew gerenciador
 
 O gerenciador é um EBOOT.PBP que cuida de tudo o que não pode acontecer dentro do jogo: ver, baixar, configurar e sincronizar.
+
+A interface de consulta dos troféus segue a do gerenciador de troféus do PlayStation 3: lista de jogos com progresso e, ao entrar num jogo, a lista de troféus com ícone, nome, descrição, tier e data. Arte e marcas continuam próprias (seção 12).
 
 ### Telas
 
@@ -508,6 +511,7 @@ Os maiores riscos são o mapeamento de memória por jogo, o TLS no PSP e a aprov
 - Wi-Fi limitado ao que o PSP suporta (802.11b, 2,4 GHz).
 - Sem hardcore, placares e rich presence na v1.
 - A aparência no XMB do save data depende do firmware e do CFW.
+- O popup é desenhado pela CPU: 2,3 a 2,7 ms por quadro no PSP-3000, acima da meta de 1 ms, e com piscada leve em jogos de buffer único, como o Midnight Club. O desenho pelo GE travou o PSP e fica para depois (docs/DECISOES.md, D-027).
 
 ## 16. Roteiro de prompts para o Claude Opus
 

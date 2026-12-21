@@ -17,6 +17,7 @@ if(PSP)
     # ---------------------------------------------------------------- alvo psp
     # Toolchain do pspdev (psp-cmake). O pspdev.cmake define
     # _PSP_FW_VERSION=600; o projeto mira 6.61 (ESPECIFICACAO.md, seção 5).
+    enable_language(ASM)   # stubs do SystemCtrl (plugin/stubs)
     remove_definitions(-D_PSP_FW_VERSION=600)
     add_compile_definitions(_PSP_FW_VERSION=661)
     # -G0: sem small data, necessário para PRX realocáveis (mesmas flags dos
@@ -41,7 +42,14 @@ else()
         add_link_options(-fsanitize=address,undefined)
     endif()
 
+    # Fuzzing: o core precisa da instrumentação de cobertura do libFuzzer.
+    option(NTROPHY_FUZZ "Alvos do libFuzzer (clang)" OFF)
+    if(NTROPHY_FUZZ)
+        add_compile_options(-fsanitize=fuzzer-no-link)
+    endif()
+
     enable_testing()
     add_subdirectory(core)
+    add_subdirectory(tools/gen_font)
     add_subdirectory(tests)
 endif()

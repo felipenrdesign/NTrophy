@@ -45,3 +45,216 @@ Sem hook ainda, o plugin precisa de um sinal visível de que carregou. Ele grava
 ## D-006 · M0 aceito no hardware (M0)
 
 Em 21/12/2026, no PSP-3000 com ARK 5.2.2, o gerenciador abriu e saiu sem erro, e o plugin carregou em Midnight Club: L.A. Remix sem afetar o jogo (`docs/TESTE_M0.md`, "Resultados"). Isso confirma, nessa versão do ARK, o arquivo `ms0:/SEPLUGINS/PLUGINS.TXT` e o formato de linha `game, <caminho>, on`. O critério de aceitação do M0 está cumprido.
+
+## D-007 · Popup composto uma vez, misturado a cada frame (M1)
+
+O popup é composto numa imagem RGBA pré-multiplicada de 236×44 (41 KB) quando começa a aparecer, na thread do plugin. O hook só mistura essa imagem no framebuffer, com a opacidade e o deslocamento do momento: uma leitura e uma escrita por pixel, sem texto nem formas no caminho do frame. A alternativa (desenhar tudo a cada frame) faria várias passadas pela VRAM, que é lenta para ler. O contrato entre thread e hook está em `core/include/nt/nt_overlay.h`.
+
+## D-008 · Atlas de fonte versionado (M1)
+
+`core/src/nt_font_data.c` é gerado por `tools/gen_font` (stb_truetype) e vai para o git. Gerar durante o build exigiria um compilador de host dentro do build cruzado do PSP. O teste `font_data_up_to_date` regenera o arquivo e falha se ele divergir. Detalhes:
+
+- Fontes: Inter 4.1 no primeiro layout, trocada pela M PLUS 1p em D-010. Os tamanhos da seção 7 são tamanhos de em, como `font-size` em CSS.
+- Alfa de 4 bits: cerca de 12 KB de bitmaps para as duas fontes, metade do que custaria com 8 bits, sem diferença visível em texto deste tamanho.
+- Cobertura: ASCII, Latin-1 e U+2026. Caractere fora disso vira "?". Sem kerning na v1.
+
+## D-009 · Regras do popup (M1)
+
+- **Tiers:** a especificação lista 0-5, 10 e 25+. Os valores intermediários ficam: até 9 bronze, 10 a 24 prata, 25 ou mais ouro.
+- **Fila cheia:** o sexto popup pendente é descartado e contado em `dropped`. O troféu continua gravado no journal; só o aviso visual se perde.
+- **Formatos de pixel:** layout de bits conferido em `refs/pspsdk/src/debug/scr_printf.c:41-74`. O alfa de destino nunca é alterado.
+- **Tempo:** contador de 32 bits em microssegundos, usando só diferenças, então a volta do contador (a cada 71 minutos) não quebra a animação. Os testes começam perto da volta de propósito.
+
+## D-010 · Fonte M PLUS 1p (M1)
+
+A fonte do sistema do PSP (FOT-NewRodin) é proprietária. A M PLUS 1p (SIL OFL 1.1) tem desenho próximo, de sans geométrica japonesa, e substitui a Inter. Para nitidez sem hinting na tela do PSP:
+
+- Linha 1 em Bold e linha 2 em Medium, as duas com 12 px de em.
+- `tools/gen_font` ajusta a escala para a altura-x cair num pixel inteiro e aplica gama 0,85 ao alfa, o que engrossa um pouco as bordas do texto claro sobre fundo escuro.
+- As TTFs completas (cerca de 1,7 MB cada, por causa dos glifos japoneses) ficam em `assets/fonts/` porque o ambiente não tem ferramenta de subset. O PRX só leva o atlas gerado (cerca de 12 KB).
+
+## D-011 · Novo layout do popup, pedido em 21/12/2026 (M1)
+
+- Faixa retangular de 256×44 encostada na borda esquerda, que entra e sai pela esquerda. Cantos retos e sem contorno no lado da tela.
+- Linha 1 "Troféu Conquistado!"; linha 2 com o troféu do tier na frente do nome da conquista. Os pontos saem do popup.
+- Ícone padrão igual para todos os tiers: degradê claro como o início do PSP, com o troféu na cor do fundo do popup.
+- Translucidez mantida em 88%.
+- **Logo do PlayStation não entra.** É marca registrada da Sony, e a seção 12 da especificação proíbe marcas e ícones da Sony no projeto. O lado direito fica vazio: a marca própria "NT" foi testada e removida a pedido, e o espaço extra vai para o nome da conquista.
+
+## D-012 · Interface do gerenciador no estilo do PS3 (M4)
+
+Pedido em 21/12/2026: a consulta de troféus no gerenciador segue o gerenciador de troféus do PS3 (lista de jogos com progresso; dentro do jogo, lista de troféus com ícone, nome, descrição, tier e data). Registrado na seção 10 da especificação para o M4, com arte própria.
+
+## D-013 · Hook de vídeo no plugin (M1)
+
+- `sceDisplaySetFrameBuf` (NID 0x289D82FE, `sceDisplay_Service`) é achada com `sctrlHENFindFunction` e trocada na tabela de syscalls com `sctrlHENPatchSyscall`, como o ARK-4 faz em `core/compat/vita/filesystem.c:146`. O hook pega só as chamadas do jogo (modo usuário).
+- O desenho usa o espelho sem cache do framebuffer (endereço com o bit 0x40000000). Assim o display vê a escrita sem writeback de cache. Só são aceitos framebuffers inteiros na VRAM ou na RAM principal, com stride entre 480 e 1024.
+- O módulo usa o atributo 0x1007 (kernel e sem descarregamento), como o `bsod` do ARK-4, porque a tabela de syscalls aponta para o código dele.
+- O plugin não inclui `systemctrl.h`: a linha 163 declara `sceKernelQuerySystemCall` com tipo diferente do pspsdk atual. As duas funções usadas são declaradas em `plugin/hook.c`, copiadas das linhas 400 e 499 do header. Os stubs vêm de `libs/SystemCtrlForKernel/SystemCtrlForKernel.S`, compilados só para essas funções (`plugin/stubs/`).
+- Memória: imagem do popup de 45 KB e estado da fila de 6 KB, estáticos no BSS do PRX. O arquivo `ntrophy.prx` tem 30 KB.
+- Risco conhecido: se outro plugin trocar a mesma syscall antes, o `sctrlHENPatchSyscall` do NTrophy pode não achar a entrada. O log mostra `hook ok` mesmo assim; se o popup não aparecer num jogo com outro plugin de overlay, esse é o primeiro suspeito.
+
+## D-014 · Medição do desenho no hardware (M1)
+
+O hook mede cada quadro com `sceKernelGetSystemTimeLow` e acumula quadros, média e máximo. A thread grava uma linha no log quando o popup termina. É o dado para o critério "desenho em menos de 1 ms". Se passar disso, a otimização mais provável é pular os pixels de fundo puro com um caminho rápido por linha.
+
+## D-015 · Combinação do popup de teste (M1)
+
+A combinação L + R + START parecia conflitar com outro plugin no teste de 21/12/2026. Passou para L + R + baixo no direcional, que não usa START nem SELECT, os botões mais disputados por plugins de menu.
+
+## D-016 · Popup apagado pelo GE e custo de 4 ms (M1)
+
+Log do GTA: Vice City Stories no PSP-3000, em 21/12/2026. O jogo usa 3 buffers na VRAM (0x04088000, 0x04110000 e 0x04178000), com 512 de stride, formato 8888 e sync 1. O hook desenhava em todos os quadros (`chamadas` = `quadros desenhados`), e mesmo assim o popup só aparecia no menu de pausa. Cada desenho levava 4,2 ms, com máximo de 4,8 ms.
+
+- **Causa provável do sumiço:** o jogo entrega o buffer ao display antes de o GE terminar de desenhar nele. O GE escreve depois e apaga o popup. No menu, o GE termina antes.
+- **Correção:** com popup ativo, o hook chama `sceGeDrawSync(0)` antes de desenhar. A espera só acontece durante os 4,5 s do popup. O log passa a mostrar a espera média.
+- **Causa do custo:** leitura da VRAM sem cache, pixel a pixel. Agora o hook lê e escreve pelo endereço com cache, invalida as linhas do popup antes e faz writeback depois. A mistura em 8888 passou a tratar dois canais por multiplicação, com resultado idêntico ao caminho geral (teste em `tests/test_pixel.c`).
+- Alternativa, se a espera pelo GE derrubar o fps: desenhar pelo próprio GE, com uma lista enfileirada depois da do jogo. É mais complexo e fica para depois da medição.
+
+## D-017 · Três modos de desenho em teste (M1)
+
+Com a espera pelo GE (D-016), o popup passou a piscar no GTA VCS e sumiu do Midnight Club, que antes funcionava. Em vez de adivinhar a cada rodada no hardware, o plugin de diagnóstico tem três modos, trocados com L + R + cima. O modo aparece no título do popup e em cada linha do log:
+
+1. **quadro:** desenha no hook de `sceDisplaySetFrameBuf`, sem esperar o GE (comportamento do primeiro teste, agora pelo cache).
+2. **quadro+GE:** igual, mas espera o GE (D-016).
+3. **vblank:** uma thread de prioridade 0x11 acorda no início de cada vblank e desenha no buffer que acabou de entrar na tela, lido com `sceDisplayGetFrameBuf`. O GE já terminou esse buffer. Cada buffer recebe o popup uma vez. É o modo inicial.
+
+O modo que funcionar em mais jogos vira o padrão. Se nenhum servir, o próximo passo é desenhar pelo GE.
+
+## D-018 · O que o log do modo 2 mostrou (M1)
+
+O log enviado em 21/12/2026 ainda era da versão com espera pelo GE (sem "modo" nas linhas):
+
+- **GTA VCS:** na maior parte dos quadros, `sceGeDrawSync` falhou (por exemplo, 69 recusados em 74 chamadas). Isso indica que o jogo troca o buffer num contexto em que não dá para esperar, provavelmente uma interrupção. Por isso o popup piscava.
+- **Midnight Club:** 0 chamadas de troca de buffer durante os popups. O jogo desenha sempre no mesmo buffer (0x04000000), então os modos 1 e 2 não têm onde desenhar.
+- **Custo:** cerca de 1,9 ms por quadro, ainda acima da meta de 1 ms.
+
+Mudanças no modo 3 (vblank):
+
+- Redesenha a cada vblank quando o jogo redesenha o buffer, inclusive em jogos de buffer único. Para não misturar o popup duas vezes no mesmo buffer, guarda 4 pixels de controle por buffer depois de desenhar e só redesenha se eles mudaram.
+- O cache é tratado com 2 chamadas `sceKernelDcacheWritebackInvalidateAll` por quadro, em vez de 88 chamadas por linha.
+
+## D-019 · Crash ao fechar o Midnight Club e popup piscando (M1)
+
+Log de 21/12/2026, com o modo 3:
+
+- **GTA VCS:** 3 buffers que se alternam. Popup estável.
+- **Midnight Club:** buffer único em 0x04000000, com troca de buffer quase nunca chamada. O jogo escreve na tela depois do vblank e apaga parte do popup, que pisca.
+- **Crash:** a sessão do Midnight Club termina com um popup enfileirado e sem a linha de estatística. Ou seja, o jogo foi fechado com o popup na tela, e o plugin continuou desenhando enquanto o sistema encerrava o vídeo. No GTA, o último popup já tinha terminado antes de fechar.
+- **Custo:** cerca de 2 ms por quadro.
+
+Mudanças:
+
+- Hook de `sceKernelExitGame` (LoadExecForUser 0x05572A5F): liga `g_stopping`, espera até 100 ms a thread de vblank sair do framebuffer e só então segue com o fechamento. As duas threads do plugin terminam.
+- Endereços de framebuffer aceitos: VRAM ou RAM de usuário (a partir de 0x08800000). A RAM do kernel não é mais aceita.
+- Reparo no meio do quadro: depois do vblank, a thread confere a cada 1 ms os pixels de controle. Se o jogo apagou o popup e o GE parou, redesenha. O log mostra quantos reparos houve.
+- `nt_pixel.c` compilado com `-O2` no PSP, para reduzir o custo da mistura.
+- Limite conhecido: se o jogo for fechado sem chamar `sceKernelExitGame` (encerramento forçado pelo sistema), o hook não pega. Se o crash voltar, o próximo passo é detectar o encerramento por evento de sistema.
+
+## D-020 · Modo 4: desenhar no fim do quadro do GE (M1)
+
+Log de 21/12/2026 com o modo 3 no Midnight Club: o fechamento com popup na tela não travou mais (D-019). O popup ainda piscava, com 12 a 81 reparos por popup e desenho de 1,5 a 2 ms em média. O jogo usa um buffer único (0x04000000) e quase não chama a troca de buffer. Desenhar no vblank e reparar depois sempre perde alguns quadros.
+
+O modo 4 (agora o inicial) intercepta `sceGeDrawSync` e `sceGeListSync` do jogo (`sceGe_user`, módulo `sceGE_Manager`). Quando o jogo espera o GE e o GE está parado, o quadro está completo:
+
+- se o buffer de desenho do GE (comandos 0x9C, 0x9D e 0xD2, lidos com `sceGeGetCmd`) é um dos buffers que o jogo já mandou para a tela, o popup vai nele antes de ele ser mostrado (troca de buffer, como no GTA VCS);
+- senão, o popup vai no buffer em tela (buffer único, como no Midnight Club, que provavelmente desenha fora da tela e copia).
+
+A proteção contra misturar duas vezes no mesmo buffer (pixels de controle, D-019) continua valendo. O desenho roda na thread do jogo; o custo por quadro continua o mesmo, mas sem reparos. Se o modo 4 funcionar nos dois jogos, ele vira o único modo, e a otimização do custo vem depois.
+
+## D-021 · Modo 4 sem desenho e modo automático (M1)
+
+Log de 21/12/2026 com o modo 4:
+
+- **Midnight Club:** o hook de fim do GE disparou de 91 a 443 vezes por popup, todas pelo caminho do buffer em tela, mas nenhum quadro foi desenhado. Causa: o hook roda dentro da chamada do jogo, com o registrador k1 de usuário. Com isso, `sceDisplayGetFrameBuf` recusou os ponteiros da pilha do kernel e o desenho nunca começou. Correção: `pspSdkSetK1(0)` durante o desenho, restaurado depois, como o ARK-4 faz nos hooks dele.
+- **GTA VCS:** 0 disparos (`0/0`). O jogo não espera o GE por `sceGeDrawSync` nem por `sceGeListSync` com espera. Para ele, o modo 3 (vblank) já era estável.
+
+Novo modo inicial, **5 (auto)**: a thread de vblank conta as trocas de buffer a cada 500 ms. Com 5 ou mais, o jogo troca de buffer a cada quadro e o desenho é no vblank (GTA VCS). Com menos, é buffer único e o desenho é no fim do GE (Midnight Club). O título do popup mostra "Modo 5v" ou "Modo 5g", e o log registra qual caminho foi usado.
+
+## D-022 · Modo HUD, com a técnica do PSP-HUD (M1)
+
+O usuário usa o PSP-HUD (https://github.com/ErikPshat/PSP-HUD, commit 0f1396e), que desenha no Midnight Club sem piscar. Em `hud/main.c:1140-1180`, quando não há troca de buffer, a thread dele:
+
+1. espera o início do vblank;
+2. desenha no buffer em tela;
+3. dorme quase o quadro inteiro (`vblank - 3 × tempo de desenho`, entre 10% e 90% do quadro);
+4. desenha de novo.
+
+A segunda passada repõe o que o jogo apagou durante o quadro. O HUD dele é texto opaco, então desenhar duas vezes não muda nada. O popup é translúcido, e uma segunda mistura no mesmo pixel deixaria o fundo mais escuro.
+
+Por isso o NTrophy usa uma mistura idempotente (`nt_canvas_blend_marked` em `core/`). Cada pixel escrito guarda um resumo de 16 bits num buffer de marcas (9,8 KB). Na passada seguinte, um pixel que ainda tem o valor escrito é pulado, e só o que o jogo redesenhou é misturado de novo. A animação usa o mesmo instante nas duas passadas do quadro, para as marcas continuarem válidas.
+
+No modo automático (5), jogos com troca de buffer usam o vblank (GTA VCS) e jogos de buffer único usam o modo HUD (Midnight Club). O modo HUD também pode ser escolhido sozinho (6). O código é próprio; do PSP-HUD vem só a ideia do tempo das passadas, sem cópia de código.
+
+## D-023 · Popup com aspecto de glitch no modo HUD (M1)
+
+Log de 21/12/2026: o popup aparece sempre nos dois jogos, mas tem falhas de quadro.
+
+- Cada passada do modo HUD redesenha de 3.000 a 4.800 pixels (de 11.264), ou seja, o jogo apaga de 25% a 40% do popup entre as passadas.
+- Cada passada leva de 3,4 a 4,5 ms, com máximo de 7 ms. O feixe de varredura percorre uma linha a cada cerca de 61 µs; o popup tem 44 linhas e começa na linha 10. Desenhando a 80 µs ou mais por linha, o feixe alcança o desenho e mostra linhas sem o popup, o que dá o aspecto de glitch.
+- A mistura idempotente não tinha o caminho rápido de 8888 (formato dos dois jogos). Agora tem, com o mesmo arredondamento (teste em `tests/test_pixel.c`).
+- O log passa a registrar a linha de varredura no início e no fim da primeira passada. Se o fim continuar depois da linha 54 (o fim do popup), o desenho por CPU não alcança o feixe, e o próximo passo é desenhar pelo GE.
+- O PSP-HUD não rouba o hook: ele procura na tabela de syscalls o endereço original (`hud/apihook.c:143-200`), que o NTrophy já trocou no `module_start`. Sem achar, ele usa o próprio desenho por thread, no canto dele da tela.
+
+## D-024 · Desenho pelo GE (modo 7, usado pelo auto em buffer único) (M1)
+
+Log de 21/12/2026 do modo HUD: cerca de 80% estável. Cada passada pela CPU leva de 2,3 a 3 ms; no pior caso o desenho termina na linha 90 a 98, depois do fim do popup (linha 54), e o feixe mostra linhas sem popup. São 2 passadas por quadro, cerca de 30% da CPU enquanto o popup aparece. O critério do M1 (menos de 1 ms) não é alcançável pela CPU.
+
+O modo GPU envia ao GE uma lista própria, logo depois de o jogo esperar o GE (`sceGeDrawSync`/`sceGeListSync`) e com o GE parado:
+
+- Sprite 2D texturizado com a imagem do popup (256 × 64, 8888, sem swizzle), cor do vértice com a opacidade e mistura `FIX(1) + (1 − alfa da fonte)`, que é a mistura pré-multiplicada.
+- A lista define o buffer de destino como o buffer em tela (`sceDisplayGetFrameBuf`), na VRAM. Buffer fora da VRAM não é desenhado pelo GE.
+- `PspGeListArgs.context` aponta para um `PspGeContext` do plugin: o driver salva o estado do GE no início da lista e restaura no fim, e o jogo não vê nenhuma mudança (comportamento conferido no PPSSPP, `GPU/GPUCommon.cpp:652, 1014, 1461`).
+- Profundidade, stencil, neblina, luz, recorte e teste de alfa desligados. O alfa/stencil do jogo é preservado (`MASK_ALPHA = 0xFF`).
+- Para não misturar duas vezes no mesmo quadro, a lista só é enviada de novo se a anterior terminou e se o jogo apagou os pixels de controle (até 16 pixels opacos e claros do popup, lidos pelo espelho sem cache). Na animação de entrada e saída, sempre envia.
+
+No modo automático: troca de buffer → vblank pela CPU (GTA VCS); buffer único com 10 ou mais esperas pelo GE em 500 ms → GPU (Midnight Club); senão → HUD pela CPU.
+
+## D-025 · Midnight Club trava com o desenho pelo GE (M1)
+
+No primeiro teste do modo GPU (D-024), o Midnight Club travou e o PSP reiniciou. Ainda não há log que mostre em que passo.
+
+Mudanças, para achar a causa sem travar o uso normal:
+
+- O modo automático voltou a usar o modo HUD em jogos de buffer único (D-022). O desenho pelo GE só roda no modo 7, escolhido à mão com L + R + cima.
+- O plugin registra callbacks vazios com `sceGeSetCallback` e usa esse cbid na lista, em vez de -1. No PPSSPP o -1 vale "sem callback", mas no hardware isso não foi confirmado.
+- Antes do primeiro envio da sessão, a thread do plugin grava "ge: vou enviar a primeira lista"; depois, "aceita" ou "recusada" e "terminou". Se travar, a última linha do log diz o passo: no envio, na execução da lista ou depois dela.
+
+## D-026 · Travamento no envio da lista ao GE (M1)
+
+Log de 21/12/2026, versão de D-025: duas sessões travaram logo depois de "ge: vou enviar a primeira lista", no modo 7. O modo 6 (HUD) funcionou nas duas. Como o GE executa a lista em microssegundos, o log não separa "travou no envio" de "travou ao executar a lista".
+
+Mudanças:
+
+- O envio sai da chamada `sceGeDrawSync`/`sceGeListSync` do jogo e passa para a thread de vblank do plugin. Depois de cada vblank, a cada 1 ms, se o GE está parado, a thread tenta enviar.
+- Teste em passos, com uma linha no log antes de cada um: passo 1, lista vazia (só FINISH e END) com contexto e callback; passo 2, a lista do desenho. Se travar no passo 1, a causa é o envio (contexto, callback ou parâmetros de `sceGeListEnQueue`); se travar no passo 2, é o conteúdo da lista.
+
+## D-027 · Fechamento do M1 com o desenho pela CPU (M1)
+
+Log de 21/12/2026 (D-026): o PSP trava já no passo 1, ao enviar uma lista vazia ao GE. O problema é o envio em si (memória da lista, do contexto ou do callback, ou parâmetros de `sceGeListEnQueue`), não o conteúdo do desenho. Cada tentativa desliga o PSP e arrisca o Memory Stick. Decidido com o usuário: fechar o M1 com o desenho pela CPU e voltar ao GE depois, num homebrew de teste isolado, sem jogo.
+
+O plugin fica só com o modo automático:
+
+- **Troca de buffer** (5 ou mais trocas em 500 ms, como o GTA VCS): desenho no início do vblank no buffer em tela, com pixels de controle e reparo com o GE parado. Estável no teste.
+- **Buffer único** (como o Midnight Club): duas passadas por quadro, no estilo do PSP-HUD, com a mistura idempotente. Pisca levemente, sem atrapalhar a leitura.
+
+Saíram: os modos 1, 2, 4, 6 e 7, a troca de modo com L + R + cima, os hooks de `sceGeDrawSync`/`sceGeListSync` do jogo e o desenho pelo GE (`plugin/ge_draw.c`). O PRX voltou a 38 KB.
+
+Critérios do M1:
+
+| Critério | Resultado |
+| --- | --- |
+| Design aprovado | Sim (D-011, sem a marca NT) |
+| Popup em 3 jogos sem falhas visuais | 2 jogos testados (GTA VCS estável; Midnight Club com piscada leve). Falta um terceiro. |
+| Desenho em menos de 1 ms | Não: 2,3 a 2,7 ms em média pela CPU. Fica como limitação até o desenho pelo GE. |
+
+## D-028 · Formatos e incorporação do M2
+
+Detalhes em `docs/FORMATOS.md`.
+
+- **Journal com versão por entrada:** cada entrada tem marcador, versão, tipo, tamanho e CRC. Assim uma entrada truncada perde só ela, e versões futuras podem acrescentar tipos sem quebrar leitores antigos.
+- **Flags do cabeçalho do TROPHY.BIN:** a especificação põe o CRC só no corpo. O teste de bit trocado mostrou que as flags do cabeçalho passavam sem detecção. Na versão 1 elas são reservadas e precisam ser 0.
+- **Recuperação:** BIN, depois TMP, depois BAK mais journal.old, depois só journal.old. O TMP entra porque uma queda entre "BIN → BAK" e "TMP → BIN" deixa o TMP como versão mais nova e já validada.
+- **Popups de teste:** o plugin pode gravar entradas com game_id 0, que a incorporação ignora. Serve para testar a gravação no hardware sem sujar o save data.
+- **Fuzzing:** `test_fuzz` roda 20.000 mutações no ctest, com ASan e UBSan. Os alvos do libFuzzer (`tests/fuzz/`) rodam 60 s cada no CI, porque o ambiente local não tem o runtime do libFuzzer.
+- O RTC e o tempo monotônico no plugin, e a gravação do save data com `sceUtilitySavedata`, ficam para o M3 e o M4.
