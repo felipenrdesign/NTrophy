@@ -9,6 +9,11 @@ endfunction()
 
 nt_add_test(test_crc32)
 nt_add_test(test_platform)
+nt_add_test(test_pixel)
+nt_add_test(test_font)
+nt_add_test(test_overlay)
+
+add_subdirectory(popup)
 
 add_test(NAME core_no_pspsdk
     COMMAND ${CMAKE_COMMAND} -DCORE_DIR=${PROJECT_SOURCE_DIR}/core
