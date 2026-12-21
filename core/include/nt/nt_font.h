@@ -38,7 +38,9 @@ typedef struct {
 } nt_font_t;
 
 extern const nt_font_t nt_font_title;   /* linha 1 do popup: 12 px */
-extern const nt_font_t nt_font_body;    /* linha 2 do popup: 9 px */
+extern const nt_font_t nt_font_body;    /* linha 2 do popup: 12 px */
+extern const nt_font_t nt_font_small;   /* gerenciador: descrições e datas, 10 px */
+extern const nt_font_t nt_font_large;   /* gerenciador: títulos de tela, 16 px */
 
 /* Próximo code point de uma string UTF-8; 0 no fim. Inválido vira U+FFFD. */
 uint32_t nt_utf8_next(const char **s);

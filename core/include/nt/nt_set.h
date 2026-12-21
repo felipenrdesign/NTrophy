@@ -40,7 +40,8 @@ typedef struct {
     uint32_t points;
     char title[NT_SET_TITLE_MAX];
     char badge[NT_SET_BADGE_MAX];
-    const char *memaddr;     /* aponta para dentro do buffer do .set (terminado em 0) */
+    const char *desc;        /* aponta para dentro do buffer do .set (terminado em 0) */
+    const char *memaddr;     /* idem */
 } nt_set_ach_t;
 
 typedef struct {
