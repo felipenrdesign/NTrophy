@@ -247,3 +247,14 @@ Critérios do M1:
 | Design aprovado | Sim (D-011, sem a marca NT) |
 | Popup em 3 jogos sem falhas visuais | 2 jogos testados (GTA VCS estável; Midnight Club com piscada leve). Falta um terceiro. |
 | Desenho em menos de 1 ms | Não: 2,3 a 2,7 ms em média pela CPU. Fica como limitação até o desenho pelo GE. |
+
+## D-028 · Formatos e incorporação do M2
+
+Detalhes em `docs/FORMATOS.md`.
+
+- **Journal com versão por entrada:** cada entrada tem marcador, versão, tipo, tamanho e CRC. Assim uma entrada truncada perde só ela, e versões futuras podem acrescentar tipos sem quebrar leitores antigos.
+- **Flags do cabeçalho do TROPHY.BIN:** a especificação põe o CRC só no corpo. O teste de bit trocado mostrou que as flags do cabeçalho passavam sem detecção. Na versão 1 elas são reservadas e precisam ser 0.
+- **Recuperação:** BIN, depois TMP, depois BAK mais journal.old, depois só journal.old. O TMP entra porque uma queda entre "BIN → BAK" e "TMP → BIN" deixa o TMP como versão mais nova e já validada.
+- **Popups de teste:** o plugin pode gravar entradas com game_id 0, que a incorporação ignora. Serve para testar a gravação no hardware sem sujar o save data.
+- **Fuzzing:** `test_fuzz` roda 20.000 mutações no ctest, com ASan e UBSan. Os alvos do libFuzzer (`tests/fuzz/`) rodam 60 s cada no CI, porque o ambiente local não tem o runtime do libFuzzer.
+- O RTC e o tempo monotônico no plugin, e a gravação do save data com `sceUtilitySavedata`, ficam para o M3 e o M4.
