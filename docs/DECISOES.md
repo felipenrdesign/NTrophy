@@ -195,3 +195,17 @@ Log de 21/12/2026: o popup aparece sempre nos dois jogos, mas tem falhas de quad
 - A mistura idempotente não tinha o caminho rápido de 8888 (formato dos dois jogos). Agora tem, com o mesmo arredondamento (teste em `tests/test_pixel.c`).
 - O log passa a registrar a linha de varredura no início e no fim da primeira passada. Se o fim continuar depois da linha 54 (o fim do popup), o desenho por CPU não alcança o feixe, e o próximo passo é desenhar pelo GE.
 - O PSP-HUD não rouba o hook: ele procura na tabela de syscalls o endereço original (`hud/apihook.c:143-200`), que o NTrophy já trocou no `module_start`. Sem achar, ele usa o próprio desenho por thread, no canto dele da tela.
+
+## D-024 · Desenho pelo GE (modo 7, usado pelo auto em buffer único) (M1)
+
+Log de 21/12/2026 do modo HUD: cerca de 80% estável. Cada passada pela CPU leva de 2,3 a 3 ms; no pior caso o desenho termina na linha 90 a 98, depois do fim do popup (linha 54), e o feixe mostra linhas sem popup. São 2 passadas por quadro, cerca de 30% da CPU enquanto o popup aparece. O critério do M1 (menos de 1 ms) não é alcançável pela CPU.
+
+O modo GPU envia ao GE uma lista própria, logo depois de o jogo esperar o GE (`sceGeDrawSync`/`sceGeListSync`) e com o GE parado:
+
+- Sprite 2D texturizado com a imagem do popup (256 × 64, 8888, sem swizzle), cor do vértice com a opacidade e mistura `FIX(1) + (1 − alfa da fonte)`, que é a mistura pré-multiplicada.
+- A lista define o buffer de destino como o buffer em tela (`sceDisplayGetFrameBuf`), na VRAM. Buffer fora da VRAM não é desenhado pelo GE.
+- `PspGeListArgs.context` aponta para um `PspGeContext` do plugin: o driver salva o estado do GE no início da lista e restaura no fim, e o jogo não vê nenhuma mudança (comportamento conferido no PPSSPP, `GPU/GPUCommon.cpp:652, 1014, 1461`).
+- Profundidade, stencil, neblina, luz, recorte e teste de alfa desligados. O alfa/stencil do jogo é preservado (`MASK_ALPHA = 0xFF`).
+- Para não misturar duas vezes no mesmo quadro, a lista só é enviada de novo se a anterior terminou e se o jogo apagou os pixels de controle (até 16 pixels opacos e claros do popup, lidos pelo espelho sem cache). Na animação de entrada e saída, sempre envia.
+
+No modo automático: troca de buffer → vblank pela CPU (GTA VCS); buffer único com 10 ou mais esperas pelo GE em 500 ms → GPU (Midnight Club); senão → HUD pela CPU.
