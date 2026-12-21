@@ -1,0 +1,22 @@
+# Builds
+build/
+build-*/
+out/
+
+# Referências somente leitura (tools/fetch_refs.sh)
+refs/
+
+# Ferramentas e editores
+compile_commands.json
+.cache/
+.vscode/
+.idea/
+*.swp
+__pycache__/
+*.pyc
+
+# Artefatos do PSP gerados fora de build/
+*.elf
+*.prx
+EBOOT.PBP
+PARAM.SFO
