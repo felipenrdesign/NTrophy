@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: host (${{ matrix.cc }}, ASan+UBSan)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: CC=${{ matrix.cc }} cmake -S . -B build-host -DNTROPHY_HOST=ON
+      - name: Compilar
+        run: cmake --build build-host --parallel
+      - name: Testar
+        run: ctest --test-dir build-host --output-on-failure
+
+  psp:
+    name: psp (pspdev)
+    runs-on: ubuntu-latest
+    container: pspdev/pspdev:latest
+    steps:
+      - name: Dependências do container
+        run: |
+          if command -v apk >/dev/null; then apk add --no-cache git cmake make; fi
+          psp-gcc --version | head -n 1
+          cmake --version | head -n 1
+      # Os submódulos ainda não são usados pelo build (entram a partir do M1).
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build-psp --parallel
+      - name: Listar saída
+        run: ls -lR build-psp/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ntrophy-psp-${{ github.sha }}
+          path: build-psp/out/
+          if-no-files-found: error
