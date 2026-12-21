@@ -141,6 +141,8 @@ static void log_stats(void)
     nt_line_uint(&l, s.frames ? s.sum_us / s.frames : 0);
     nt_line_str(&l, " us, max ");
     nt_line_uint(&l, s.max_us);
+    nt_line_str(&l, " us, espera GE media ");
+    nt_line_uint(&l, s.frames ? s.ge_wait_sum_us / s.frames : 0);
     nt_line_str(&l, " us, recusados ");
     nt_line_uint(&l, s.skipped);
     nt_line_str(&l, ", fb ");
@@ -157,6 +159,8 @@ static void log_boot(int model)
     nt_line_t l;
     nt_line_start(&l);
     nt_line_str(&l, "NTrophy " NT_VERSION_STRING " " NT_MILESTONE " carregado, modelo ");
+    if (model + 1 < 10)
+        nt_line_str(&l, "0");
     nt_line_uint(&l, (uint32_t)(model + 1));
     nt_line_str(&l, "g, hook ");
     nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
