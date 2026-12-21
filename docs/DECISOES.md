@@ -54,8 +54,8 @@ O popup é composto numa imagem RGBA pré-multiplicada de 236×44 (41 KB) quando
 
 `core/src/nt_font_data.c` é gerado por `tools/gen_font` (stb_truetype) e vai para o git. Gerar durante o build exigiria um compilador de host dentro do build cruzado do PSP. O teste `font_data_up_to_date` regenera o arquivo e falha se ele divergir. Detalhes:
 
-- Fontes: Inter 4.1 (SIL OFL 1.1), SemiBold para a linha 1 e Regular para a linha 2. Os tamanhos da seção 7 são tamanhos de em, como `font-size` em CSS.
-- Alfa de 4 bits: 10,7 KB de bitmaps para as duas fontes, metade do que custaria com 8 bits, sem diferença visível em texto deste tamanho.
+- Fontes: Inter 4.1 no primeiro layout, trocada pela M PLUS 1p em D-010. Os tamanhos da seção 7 são tamanhos de em, como `font-size` em CSS.
+- Alfa de 4 bits: cerca de 12 KB de bitmaps para as duas fontes, metade do que custaria com 8 bits, sem diferença visível em texto deste tamanho.
 - Cobertura: ASCII, Latin-1 e U+2026. Caractere fora disso vira "?". Sem kerning na v1.
 
 ## D-009 · Regras do popup (M1)
@@ -64,3 +64,23 @@ O popup é composto numa imagem RGBA pré-multiplicada de 236×44 (41 KB) quando
 - **Fila cheia:** o sexto popup pendente é descartado e contado em `dropped`. O troféu continua gravado no journal; só o aviso visual se perde.
 - **Formatos de pixel:** layout de bits conferido em `refs/pspsdk/src/debug/scr_printf.c:41-74`. O alfa de destino nunca é alterado.
 - **Tempo:** contador de 32 bits em microssegundos, usando só diferenças, então a volta do contador (a cada 71 minutos) não quebra a animação. Os testes começam perto da volta de propósito.
+
+## D-010 · Fonte M PLUS 1p (M1)
+
+A fonte do sistema do PSP (FOT-NewRodin) é proprietária. A M PLUS 1p (SIL OFL 1.1) tem desenho próximo, de sans geométrica japonesa, e substitui a Inter. Para nitidez sem hinting na tela do PSP:
+
+- Linha 1 em Bold e linha 2 em Medium, as duas com 12 px de em.
+- `tools/gen_font` ajusta a escala para a altura-x cair num pixel inteiro e aplica gama 0,85 ao alfa, o que engrossa um pouco as bordas do texto claro sobre fundo escuro.
+- As TTFs completas (cerca de 1,7 MB cada, por causa dos glifos japoneses) ficam em `assets/fonts/` porque o ambiente não tem ferramenta de subset. O PRX só leva o atlas gerado (cerca de 12 KB).
+
+## D-011 · Novo layout do popup, pedido em 21/12/2026 (M1)
+
+- Faixa retangular de 256×44 encostada na borda esquerda, que entra e sai pela esquerda. Cantos retos e sem contorno no lado da tela.
+- Linha 1 "Troféu Conquistado!"; linha 2 com o troféu do tier na frente do nome da conquista. Os pontos saem do popup.
+- Ícone padrão igual para todos os tiers: degradê claro como o início do PSP, com o troféu na cor do fundo do popup.
+- Translucidez mantida em 88%.
+- **Logo do PlayStation não entra.** É marca registrada da Sony, e a seção 12 da especificação proíbe marcas e ícones da Sony no projeto. O espaço à direita leva uma marca própria ("NT"), que pode ser trocada por outra arte própria depois.
+
+## D-012 · Interface do gerenciador no estilo do PS3 (M4)
+
+Pedido em 21/12/2026: a consulta de troféus no gerenciador segue o gerenciador de troféus do PS3 (lista de jogos com progresso; dentro do jogo, lista de troféus com ícone, nome, descrição, tier e data). Registrado na seção 10 da especificação para o M4, com arte própria.
