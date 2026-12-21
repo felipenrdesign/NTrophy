@@ -64,6 +64,19 @@ nt_merge_stats_t nt_merge_journal(nt_trophy_set_t *set, const uint8_t *journal, 
 /* Diferença máxima entre RTC e tempo monotônico dentro de uma sessão. */
 #define NT_CLOCK_TOLERANCE_S 120
 
+/*
+ * Conquistas já obtidas de um jogo, para o plugin não ativar de novo: lê o
+ * TROPHY.BIN (só registros com CRC válido, sem exigir o arquivo inteiro
+ * válido) e o journal. Acumula: out já tem n_in ids e *platinum só é ligado,
+ * nunca desligado, para dar para ler o TROPHY.BIN em blocos (cada bloco com
+ * o cabeçalho de 16 bytes na frente). Retorna o novo total de ids.
+ * Duplicados aparecem uma vez.
+ */
+uint32_t nt_collect_earned(const uint8_t *trophy, size_t trophy_len,
+                           const uint8_t *journal, size_t journal_len,
+                           uint32_t game_id, uint32_t *out, uint32_t n_in, uint32_t cap,
+                           int *platinum);
+
 typedef enum {
     NT_SRC_EMPTY = 0,     /* nenhum arquivo: primeira execução */
     NT_SRC_MAIN,          /* TROPHY.BIN */

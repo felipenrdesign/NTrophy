@@ -1,9 +1,10 @@
 /*
  * NTrophy - plugin de kernel (marco M1).
  *
- * Desenha o popup no jogo (plugin/hook.c) e mostra popups de teste com
- * L + R + baixo (direcional). Ainda não lê a RAM do jogo nem grava troféus.
- * Ver docs/TESTE_M1.md.
+ * Detecta conquistas lendo a RAM do jogo (plugin/ach_psp.c), grava cada
+ * desbloqueio no journal e desenha o popup (plugin/hook.c). L + R + baixo
+ * mostra um popup de teste e grava uma entrada de teste (game_id 0) no
+ * journal. Ver docs/TESTE_M3.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
  *  - PSP_MODULE_INFO: src/user/pspmoduleinfo.h:49. Atributo 0x1007 (kernel e
@@ -18,11 +19,16 @@
  *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:435)
  *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:57,61,63,132
+ *  - sceDisplayWaitVblankStart: src/display/pspdisplay.h:123, remapeado no
+ *    6.60 pelo ARK (core/systemctrl/src/nid_660_data.c:479)
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
 #include <pspthreadman.h>
 #include <pspctrl.h>
+#include <pspdisplay.h>
+
+#include "ach_psp.h"
 
 #include "hook.h"
 #include "nt_log.h"
@@ -34,7 +40,6 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 /* Número maior = prioridade menor. Jogos costumam usar 0x10 a 0x40. */
 #define NT_THREAD_PRIORITY 0x60
 #define NT_THREAD_STACK    0x4000
-#define NT_TICK_US         10000   /* a thread acorda a cada 10 ms */
 
 /* L + R + baixo: START e SELECT costumam ser usados por outros plugins. */
 #define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN)
@@ -88,6 +93,7 @@ static void push_test(int i)
         nt_line_str(&l, "teste: fila cheia, popup descartado");
     }
     nt_log_write(&l);
+    nt_ach_test_entry(k_tests[i].tier, 10);
 }
 
 /*
@@ -208,6 +214,7 @@ static int nt_main(SceSize args, void *argp)
         sceKernelExitDeleteThread(0);
         return 0;
     }
+    nt_ach_start(model, &g_overlay, nt_log_dev());
 
     unsigned prev_buttons = 0;
     int next_test = 0;
@@ -238,7 +245,15 @@ static int nt_main(SceSize args, void *argp)
         }
         was_active = g_overlay.active;
 
-        sceKernelDelayThread(NT_TICK_US);
+        nt_ach_log_periodic();
+
+        /*
+         * Um quadro: espera o vblank e avalia as conquistas. Com prioridade
+         * baixa, a thread roda quando o jogo já terminou o quadro e está
+         * esperando o vblank também.
+         */
+        sceDisplayWaitVblankStart();
+        nt_ach_tick();
     }
     sceKernelExitDeleteThread(0);
     return 0;

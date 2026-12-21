@@ -99,6 +99,62 @@ nt_merge_stats_t nt_merge_journal(nt_trophy_set_t *set, const uint8_t *journal, 
     return st;
 }
 
+/* --------------------------------------------------- conquistas obtidas */
+
+#include "nt/nt_crc32.h"
+#include "nt/nt_le.h"
+
+typedef struct {
+    uint32_t game_id;
+    uint32_t *out;
+    uint32_t cap;
+    uint32_t n;
+    int *platinum;
+} earned_ctx_t;
+
+static void earned_add(earned_ctx_t *c, uint32_t game_id, uint32_t ach_id)
+{
+    if (game_id != c->game_id || game_id == 0)
+        return;
+    if (ach_id == NT_ACH_PLATINUM) {
+        *c->platinum = 1;
+        return;
+    }
+    for (uint32_t i = 0; i < c->n; i++)
+        if (c->out[i] == ach_id)
+            return;
+    if (c->n < c->cap)
+        c->out[c->n++] = ach_id;
+}
+
+static void earned_on_trophy(void *user, const nt_je_trophy_t *t)
+{
+    earned_add((earned_ctx_t *)user, t->rec.game_id, t->rec.ach_id);
+}
+
+uint32_t nt_collect_earned(const uint8_t *trophy, size_t trophy_len,
+                           const uint8_t *journal, size_t journal_len,
+                           uint32_t game_id, uint32_t *out, uint32_t n_in, uint32_t cap,
+                           int *platinum)
+{
+    int plat_local = 0;
+    earned_ctx_t c = { game_id, out, cap, n_in > cap ? cap : n_in, platinum ? platinum : &plat_local };
+    if (trophy != 0 && trophy_len >= NT_TROPHY_HEADER_SIZE && trophy[0] == 'N' && trophy[1] == 'T'
+        && trophy[2] == 'R' && trophy[3] == 'P' && nt_get16(trophy + 4) == NT_TROPHY_VERSION) {
+        for (size_t off = NT_TROPHY_HEADER_SIZE; off + NT_TROPHY_RECORD_SIZE <= trophy_len;
+             off += NT_TROPHY_RECORD_SIZE) {
+            const uint8_t *r = trophy + off;
+            if (nt_crc32(r, 24) == nt_get32(r + 24))
+                earned_add(&c, nt_get32(r), nt_get32(r + 4));
+        }
+    }
+    if (journal != 0) {
+        nt_journal_visitor_t v = { 0, earned_on_trophy, &c };
+        nt_journal_scan(journal, journal_len, &v);
+    }
+    return c.n;
+}
+
 /* ------------------------------------------------------------- arquivos */
 
 static size_t str_len(const char *s)
