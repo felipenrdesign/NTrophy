@@ -22,6 +22,18 @@ typedef struct {
 
 extern nt_draw_stats_t g_draw_stats;
 
+/* Modos de desenho em teste (docs/DECISOES.md, D-017). */
+enum {
+    NT_DRAW_FRAME    = 0,   /* no hook de troca de buffer, sem esperar o GE */
+    NT_DRAW_FRAME_GE = 1,   /* no hook, esperando o GE terminar */
+    NT_DRAW_VBLANK   = 2,   /* numa thread, no início do vblank, no buffer em tela */
+    NT_DRAW_MODES    = 3
+};
+extern volatile int g_draw_mode;
+
+/* Thread do modo vblank (criada pelo plugin com prioridade alta). */
+int nt_vblank_thread(unsigned int args, void *argp);
+
 /*
  * Instala o hook. ov deve continuar válido enquanto o plugin existir.
  * Retorna 0, -1 se a função não foi achada.

@@ -2,6 +2,7 @@
  * NTrophy - plugin de kernel (marco M1).
  *
  * Instala o hook de vídeo e mostra popups de teste com L + R + baixo (direcional).
+ * L + R + cima troca o modo de desenho (diagnóstico, D-017).
  * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
@@ -16,7 +17,7 @@
  *  - sceCtrlPeekBufferPositive: src/ctrl/pspctrl.h:264, sceCtrl_driver
  *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:435)
- *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:57,61,63,132
+ *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:53,57,61,63,132
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
@@ -37,6 +38,14 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 
 /* L + R + baixo: START e SELECT costumam ser usados por outros plugins. */
 #define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN)
+/* L + R + cima: troca o modo de desenho (diagnóstico do M1, D-017). */
+#define NT_MODE_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_UP)
+
+/* Thread do modo vblank: precisa acordar antes das threads do jogo. */
+#define NT_VBLANK_PRIORITY 0x11
+#define NT_VBLANK_STACK    0x2000
+
+static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank" };
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;
@@ -55,6 +64,11 @@ static const struct {
 };
 #define NT_TEST_COUNT ((int)(sizeof k_tests / sizeof k_tests[0]))
 
+static int pressed(unsigned buttons, unsigned prev, unsigned combo)
+{
+    return (buttons & combo) == combo && (prev & combo) != combo;
+}
+
 static void push_test(int i)
 {
     nt_popup_content_t c;
@@ -64,9 +78,16 @@ static void push_test(int i)
     c.kind = k_tests[i].kind;
     c.tier = k_tests[i].tier;
     c.lang = NT_LANG_PT;
+    /* "Modo N: <título>", para o modo aparecer na tela. */
+    int n = 0;
+    const char *pre = "Modo ";
+    while (*pre != '\0') c.title[n++] = *pre++;
+    c.title[n++] = (char)('1' + g_draw_mode);
+    c.title[n++] = ':';
+    c.title[n++] = ' ';
     const char *s = k_tests[i].title;
-    for (int k = 0; s[k] != '\0' && k < NT_TITLE_MAX - 1; k++)
-        c.title[k] = s[k];
+    for (int k = 0; s[k] != '\0' && n < NT_TITLE_MAX - 1; k++)
+        c.title[n++] = s[k];
 
     nt_line_t l;
     nt_line_start(&l);
@@ -133,7 +154,11 @@ static void log_stats(void)
     nt_draw_stats_t s = g_draw_stats;
     nt_line_t l;
     nt_line_start(&l);
-    nt_line_str(&l, "popup: chamadas do jogo ");
+    nt_line_str(&l, "popup (modo ");
+    nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
+    nt_line_str(&l, " ");
+    nt_line_str(&l, k_mode_names[g_draw_mode]);
+    nt_line_str(&l, "): chamadas do jogo ");
     nt_line_uint(&l, s.calls - g_calls_at_start);
     nt_line_str(&l, ", quadros desenhados ");
     nt_line_uint(&l, s.frames);
@@ -164,6 +189,10 @@ static void log_boot(int model)
     nt_line_uint(&l, (uint32_t)(model + 1));
     nt_line_str(&l, "g, hook ");
     nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
+    nt_line_str(&l, ", modo inicial ");
+    nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
+    nt_line_str(&l, " ");
+    nt_line_str(&l, k_mode_names[g_draw_mode]);
     nt_log_write(&l);
 }
 
@@ -191,8 +220,20 @@ static int nt_main(SceSize args, void *argp)
         unsigned buttons = 0;
         if (sceCtrlPeekBufferPositive(&pad, 1) > 0)
             buttons = pad.Buttons;
-        if ((buttons & NT_TEST_COMBO) == NT_TEST_COMBO
-            && (prev_buttons & NT_TEST_COMBO) != NT_TEST_COMBO) {
+        if (pressed(buttons, prev_buttons, NT_TEST_COMBO)) {
+            push_test(next_test);
+            next_test = (next_test + 1) % NT_TEST_COUNT;
+        }
+        if (pressed(buttons, prev_buttons, NT_MODE_COMBO) && !g_overlay.active) {
+            g_draw_mode = (g_draw_mode + 1) % NT_DRAW_MODES;
+            nt_line_t l;
+            nt_line_start(&l);
+            nt_line_str(&l, "modo de desenho: ");
+            nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
+            nt_line_str(&l, " ");
+            nt_line_str(&l, k_mode_names[g_draw_mode]);
+            nt_log_write(&l);
+            /* Mostra um popup para confirmar o modo escolhido. */
             push_test(next_test);
             next_test = (next_test + 1) % NT_TEST_COUNT;
         }
@@ -230,6 +271,12 @@ int module_start(SceSize args, void *argp)
                                       NT_THREAD_STACK, 0, NULL);
     if (th >= 0)
         sceKernelStartThread(th, 0, NULL);
+    if (g_hook_ok) {
+        SceUID vb = sceKernelCreateThread("ntrophy_vblank", nt_vblank_thread, NT_VBLANK_PRIORITY,
+                                          NT_VBLANK_STACK, 0, NULL);
+        if (vb >= 0)
+            sceKernelStartThread(vb, 0, NULL);
+    }
     return 0;
 }
 
