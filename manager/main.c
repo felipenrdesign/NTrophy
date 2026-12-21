@@ -282,7 +282,7 @@ static int run_action(nt_ui_action_t act)
                                   : "Envio desligado: os troféus ficam só no PSP.", NULL);
         break;
     case NT_ACT_SYNC_NOW:
-        status("A sincronização com o RA chega na próxima versão (M5 e M6).", NULL);
+        status("Pelo Wi-Fi na próxima versão. Agora: pc_sync no PC (pasta pc do pacote).", NULL);
         break;
     case NT_ACT_INSTALL_PLUGIN: {
         int r = mgr_plugin_install(g_dev);

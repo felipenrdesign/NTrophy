@@ -314,3 +314,17 @@ Print do usuário (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): todos os jog
 - O leitor de `PARAM.SFO` segue o mesmo layout do PPSSPP (`Core/ELF/ParamSFO.cpp:31-46`) e passa nos testes. A causa no hardware ainda não é conhecida. O gerenciador agora grava `PSP/COMMON/NTROPHY/manager.log`, com cada pasta lida, o tamanho do `PARAM.SFO`, o TITLE encontrado ou os 4 primeiros bytes do arquivo.
 - A barra de botões mostra versão, commit, clock da CPU e o tempo do último desenho. Isso confirma qual EBOOT está no PSP e mede a lentidão de verdade.
 - Mais velocidade: retângulos com cor fixa calculam a parte da fonte uma vez; as barras de título e de botões entram no fundo pré-desenhado, copiado com `memcpy`. No host, 77 µs por tela em média (antes 108). A repetição do direcional ficou em 300 ms + 60 ms.
+
+## D-034 · Sincronização pelo PC (M5)
+
+`tools/pc_sync/` faz login, identificação dos jogos, download de conjuntos e ícones e envio dos pendentes, sobre o Memory Stick montado no PC.
+
+- **Só stdlib** (urllib, zlib, hashlib), em vez do `requests` citado na seção 11, para o usuário não precisar instalar nada. Os PNG dos badges são lidos e reduzidos a 36×36 por código próprio (`pngsmall.py`).
+- **Pedidos iguais aos do rcheevos:** `login2`, `gameid`, `patch`, `unlocks` e `awardachievement` em `dorequest.php`, com os mesmos parâmetros e a mesma assinatura `v` (MD5 de `<a><u><h>` e, com `o`, `<a><o>`), conferidos em `third_party/rcheevos/src/rapi/`. User-Agent `NTrophy/0.0.1 (PSP; pc_sync; rcheevos/12.5.0)`. Sempre softcore (`h=0`).
+- **Hash do RA:** `pspgame.py` reimplementa `rc_hash_psp` (MD5 de `PSP_GAME/PARAM.SFO` + `PSP_GAME/SYSDIR/EBOOT.BIN` no disco; arquivo inteiro no PBP) e lê ISO e CSO. O teste compara com o próprio rhash do rcheevos compilado no host (`tests/pc/rc_hash_cli.c`), inclusive com diretório raiz de dois setores. ZSO e DAX não são lidos.
+- **Associação:** o jogo identificado entra no `index.dat` pelo serial do `PARAM.SFO`, e o `.set` leva o hash na linha G. Isso substitui o conversor manual do M3.
+- **Incorporação em Python:** mesmas regras do `nt_merge_journal`. O teste roda o C (`tests/pc/nt_merge_cli.c`) e o Python sobre o mesmo journal, com 150 mutações aleatórias, e exige o mesmo TROPHY.BIN byte a byte.
+- **Envio** (seção 9): só com `--enviar`. Do mais antigo ao mais novo; antes, `unlocks` marca como sincronizado o que já está no site. Sucesso e "User already has" marcam sincronizado; `not_found` marca recusado; token inválido ou expirado para tudo e mantém pendente; falha de rede tenta 3 vezes com espera de 1, 2 e 4 s e para depois de 3 troféus seguidos sem conexão. Cheats, Platina (`ach_id 0`) e recusados nunca são enviados.
+- **Segundos desde o desbloqueio:** o RTC do PSP guarda a hora local como se fosse UTC, então o PC usa a hora local no mesmo formato. Relógio suspeito, valor negativo ou acima de 10 anos mandam 0. Se o fuso do PC e o do PSP forem diferentes, o horário no site fica deslocado pela diferença; o troféu vale do mesmo jeito.
+- **Token:** gravado no `PROFILE.BIN` do save (mesmo layout do gerenciador, `manager/mgr_config.c`), nunca a senha.
+- **Gerenciador:** a Platina deixou de contar como pendente.
