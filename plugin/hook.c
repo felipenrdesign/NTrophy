@@ -37,6 +37,9 @@
  *  - pspSdkSetK1: pspsdk src/sdk/pspsdk.h:276. Zerar o k1 dentro de um hook
  *    chamado pelo jogo, para funções de driver aceitarem ponteiros do kernel
  *    (mesmo padrão do ARK-4 em core/compat/pentazemin/io_patch.c:238).
+ *  - Técnica do modo de buffer único (desenhar no vblank e de novo perto do
+ *    fim do quadro) vem do PSP-HUD, hud/main.c:1140-1180
+ *    (https://github.com/ErikPshat/PSP-HUD, commit 0f1396e). Código próprio.
  *  - sceKernelExitGame: LoadExecForUser 0x05572A5F (pspsdk
  *    src/user/LoadExecForUser.S:15), no módulo "sceLoadExec". Mesma busca no
  *    ARK-4: core/compat/vita/syspatch.c:183.
@@ -133,8 +136,13 @@ static int vblank_active(void)
 
 static int ge_end_active(void)
 {
+    return g_draw_mode == NT_DRAW_GE_END;
+}
+
+static int hud_active(void)
+{
     int m = g_draw_mode;
-    return m == NT_DRAW_GE_END || (m == NT_DRAW_AUTO && !g_auto_swap);
+    return m == NT_DRAW_HUD || (m == NT_DRAW_AUTO && !g_auto_swap);
 }
 
 /*
@@ -331,6 +339,97 @@ static void draw_on_screen_buffer(int need_ge_idle, int is_repair)
     draw_if_needed(addr, bw, fmt, need_ge_idle, is_repair);
 }
 
+/* ---------------------------------------------- modo de buffer único (HUD) */
+
+/* Área de marcas: o popup em repouso mais o deslize vertical das posições centrais. */
+#define NT_MARK_W  NT_POPUP_W
+#define NT_MARK_H  (NT_POPUP_H + 2 * 12)
+static uint16_t g_mark_buf[NT_MARK_W * NT_MARK_H];
+static nt_marks_t g_marks = { g_mark_buf, 0, 0, NT_MARK_W, NT_MARK_H };
+
+static void marks_reset(const nt_overlay_t *ov)
+{
+    int x, y;
+    nt_overlay_rest_pos(ov->position, &x, &y);
+    g_marks.box_x = x;
+    g_marks.box_y = y - 12;
+    for (int i = 0; i < NT_MARK_W * NT_MARK_H; i++)
+        g_mark_buf[i] = 0;
+}
+
+/* Desenha f no buffer em tela, só onde o jogo apagou o popup. Retorna o tempo gasto. */
+static uint32_t hud_draw(const nt_overlay_t *ov, const nt_overlay_frame_t *f)
+{
+    void *addr = 0;
+    int bw = 0, fmt = 0;
+    if (sceDisplayGetFrameBuf(&addr, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE) < 0 || addr == 0)
+        return 0;
+    int bpp = nt_pixfmt_bpp(fmt);
+    void *fb = (bpp != 0 && bw >= NT_SCREEN_W && bw <= 1024) ? cached_fb(addr, bw, bpp) : 0;
+    if (fb == 0) {
+        g_draw_stats.skipped++;
+        return 0;
+    }
+    uint32_t t0 = sceKernelGetSystemTimeLow();
+    sceKernelDcacheWritebackInvalidateAll();
+    nt_canvas_t cv = { fb, NT_SCREEN_W, NT_SCREEN_H, bw, fmt };
+    int n = nt_canvas_blend_marked(&cv, f->x, f->y, &ov->image, f->opacity, &g_marks);
+    sceKernelDcacheWritebackInvalidateAll();
+    uint32_t dt = sceKernelGetSystemTimeLow() - t0;
+    if (n > 0) {
+        g_draw_stats.frames++;
+        g_draw_stats.sum_us += dt;
+        if (dt > g_draw_stats.max_us)
+            g_draw_stats.max_us = dt;
+        g_draw_stats.hud_pixels += (uint32_t)n;
+    }
+    g_draw_stats.hud_passes++;
+    return dt;
+}
+
+/*
+ * Um quadro no modo HUD: desenha no início do vblank e de novo perto do fim
+ * do quadro, como o PSP-HUD. O mesmo instante da animação vale para as duas
+ * passadas, para as marcas continuarem válidas dentro do quadro.
+ */
+static void hud_frame(void)
+{
+    static int last_x = -10000, last_y = -10000;
+    static unsigned last_op = 0;
+    const nt_overlay_t *ov = g_ov;
+
+    sceDisplayWaitVblankStart();
+    if (g_stopping || ov == 0 || !ov->active)
+        return;
+    nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
+    if (!f.visible)
+        return;
+    if (f.x != last_x || f.y != last_y || f.opacity != last_op) {
+        /* Posição ou opacidade nova: as marcas do quadro anterior não valem. */
+        for (int i = 0; i < NT_MARK_W * NT_MARK_H; i++)
+            g_mark_buf[i] = 0;
+        last_x = f.x;
+        last_y = f.y;
+        last_op = f.opacity;
+    }
+
+    g_draw_busy = 1;
+    uint32_t dt = g_stopping ? 0 : hud_draw(ov, &f);
+    g_draw_busy = 0;
+
+    /* Mesma conta do PSP-HUD: espera o quadro quase inteiro e redesenha. */
+    const int period = 16683;   /* 59,94 Hz */
+    int delay = period - (int)dt * 3;
+    if (delay < period / 10) delay = period / 10;
+    if (delay > period - period / 10) delay = period - period / 10;
+    sceKernelDelayThread((SceUInt)delay);
+
+    g_draw_busy = 1;
+    if (!g_stopping && ov->active)
+        hud_draw(ov, &f);
+    g_draw_busy = 0;
+}
+
 static void update_auto_swap(void)
 {
     static uint32_t last_t, last_calls;
@@ -348,9 +447,17 @@ int nt_vblank_thread(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
+    int was_active = 0;
     while (!g_stopping) {
         update_auto_swap();
         const nt_overlay_t *ov = g_ov;
+        if (ov != 0 && ov->active && !was_active)
+            marks_reset(ov);
+        was_active = (ov != 0 && ov->active);
+        if (ov != 0 && ov->active && hud_active()) {
+            hud_frame();
+            continue;
+        }
         if (ov == 0 || !ov->active || !vblank_active()) {
             if (ov == 0 || !ov->active)
                 for (int i = 0; i < NT_TRACKED; i++)
@@ -485,4 +592,6 @@ void nt_hook_reset_stats(void)
     g_draw_stats.repairs = 0;
     g_draw_stats.ge_end_back = 0;
     g_draw_stats.ge_end_screen = 0;
+    g_draw_stats.hud_passes = 0;
+    g_draw_stats.hud_pixels = 0;
 }
