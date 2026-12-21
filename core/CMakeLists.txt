@@ -31,6 +31,9 @@ if(PSP)
     target_compile_options(nt_rcheevos PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/port/rc_psp_port.h)
 else()
     target_link_libraries(nt_rcheevos PUBLIC m)   # fmod
+    # O rcheevos usa &((T*)0)->campo em condset.c:236, que o UBSan do clang
+    # acusa. É código de terceiros e funciona; o ASan continua ligado.
+    target_compile_options(nt_rcheevos PRIVATE -fno-sanitize=undefined)
 endif()
 
 add_library(nt_core STATIC
