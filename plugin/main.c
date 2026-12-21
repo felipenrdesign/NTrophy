@@ -1,96 +1,115 @@
 /*
- * NTrophy - plugin de kernel (marco M0).
+ * NTrophy - plugin de kernel (marco M1).
  *
- * Nesta fase o plugin só prova que carrega: o module_start cria uma thread de
- * baixa prioridade que grava uma linha em PSP/COMMON/NTROPHY/ntrophy.log e
- * termina. Não há hook nem leitura de RAM. Ver docs/TESTE_M0.md.
+ * Instala o hook de vídeo e mostra popups de teste com L + R + START.
+ * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
  *
- * Referências (pspsdk, commit 9ca69fab, e ARK-4, commit 7c03c373):
- *  - PSP_MODULE_INFO, PSP_MODULE_KERNEL:  src/user/pspmoduleinfo.h:43,49
- *  - sceKernelCreateThread:               src/user/pspthreadman.h:164
- *      import ThreadManForKernel 0x446D8DE6 (src/kernel/ThreadManForKernel.S:321)
- *  - sceKernelStartThread:                src/user/pspthreadman.h:183, NID 0xF475845D
- *  - sceKernelDelayThread:                src/user/pspthreadman.h:318, NID 0xCEADEB47
- *  - sceKernelExitDeleteThread:           src/user/pspthreadman.h:197, NID 0x809CE29B
- *  - sceIoOpen/Write/Close/Mkdir:         src/user/pspiofilemgr.h:64,142,86,228
- *      import IoFileMgrForKernel (src/kernel/IoFileMgrForKernel.S:36,51,27,87)
- *  - PSP_O_WRONLY/APPEND/CREAT:           src/user/pspiofilemgr_fcntl.h:19,23,24
- *  - sceKernelGetModel:                   src/kernel/pspsysmem_kernel.h:264
- *      NID 0x6373995D (src/kernel/SysMemForKernel.S:212), remapeado para
- *      0x07C586A1 no 6.60 pelo ARK (ARK-4 core/systemctrl/src/nid_660_data.c:39)
+ * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
+ *  - PSP_MODULE_INFO: src/user/pspmoduleinfo.h:49. Atributo 0x1007 (kernel e
+ *    sem descarregamento, porque o hook fica na tabela de syscalls), como em
+ *    ARK-4 extras/modules/bsod/kernel/main.c:14.
+ *  - sceKernelCreateThread/StartThread/DelayThread/ExitDeleteThread:
+ *    src/user/pspthreadman.h:164,183,318,197 (ThreadManForKernel)
+ *  - sceKernelGetSystemTimeLow: src/user/pspthreadman.h:1605
+ *  - sceKernelGetModel: src/kernel/pspsysmem_kernel.h:264, NID remapeado no
+ *    6.60 pelo ARK (core/systemctrl/src/nid_660_data.c:39)
+ *  - sceCtrlPeekBufferPositive: src/ctrl/pspctrl.h:264, sceCtrl_driver
+ *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
+ *    (core/systemctrl/src/nid_660_data.c:435)
+ *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:51,61,63,132
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
 #include <pspthreadman.h>
-#include <pspiofilemgr.h>
+#include <pspctrl.h>
 
+#include "hook.h"
+#include "nt_log.h"
+#include "nt/nt_overlay.h"
 #include "nt/nt_version.h"
 
-PSP_MODULE_INFO("NTrophy", PSP_MODULE_KERNEL, NT_VERSION_MAJOR, NT_VERSION_MINOR);
+PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 
 /* Número maior = prioridade menor. Jogos costumam usar 0x10 a 0x40. */
 #define NT_THREAD_PRIORITY 0x60
-#define NT_THREAD_STACK    0x2000
+#define NT_THREAD_STACK    0x4000
+#define NT_TICK_US         10000   /* a thread acorda a cada 10 ms */
 
-/* Modelos conforme sceKernelGetModel: 4 = PSP Go (05g). */
-#define NT_MODEL_GO 4
+#define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)
 
-static int nt_strlen(const char *s)
+static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
+static nt_overlay_t g_overlay;
+static int g_hook_ok;
+
+/* Popups de teste: os 3 tiers, a platina e um nome longo, em sequência. */
+static const struct {
+    uint8_t kind, tier;
+    const char *title;
+} k_tests[] = {
+    { NT_POPUP_TROPHY,   NT_TIER_BRONZE,   "Primeira Vit\xC3\xB3ria" },
+    { NT_POPUP_TROPHY,   NT_TIER_SILVER,   "M\xC3\xA3o no Volante" },
+    { NT_POPUP_TROPHY,   NT_TIER_GOLD,     "Ningu\xC3\xA9m Alcan\xC3\xA7" "a" },
+    { NT_POPUP_PLATINUM, NT_TIER_PLATINUM, "Jogo de Teste" },
+    { NT_POPUP_TROPHY,   NT_TIER_BRONZE,   "Conclua a Campanha Completa sem Perder Nenhuma Corrida" },
+};
+#define NT_TEST_COUNT ((int)(sizeof k_tests / sizeof k_tests[0]))
+
+static void push_test(int i)
 {
-    int n = 0;
-    while (s[n] != '\0')
-        n++;
-    return n;
+    nt_popup_content_t c;
+    uint8_t *p = (uint8_t *)&c;
+    for (unsigned k = 0; k < sizeof c; k++)
+        p[k] = 0;
+    c.kind = k_tests[i].kind;
+    c.tier = k_tests[i].tier;
+    c.lang = NT_LANG_PT;
+    const char *s = k_tests[i].title;
+    for (int k = 0; s[k] != '\0' && k < NT_TITLE_MAX - 1; k++)
+        c.title[k] = s[k];
+
+    nt_line_t l;
+    nt_line_start(&l);
+    if (nt_overlay_push(&g_overlay, &c) == 0) {
+        nt_line_str(&l, "teste: popup ");
+        nt_line_uint(&l, (uint32_t)i + 1);
+        nt_line_str(&l, " enfileirado");
+    } else {
+        nt_line_str(&l, "teste: fila cheia, popup descartado");
+    }
+    nt_log_write(&l);
 }
 
-/* Grava a linha de carregamento em <dev>/PSP/COMMON/NTROPHY/ntrophy.log. */
-static int nt_write_boot_line(const char *dev, int model)
+static void log_stats(void)
 {
-    char path[64];
-    char line[80];
-    int i = 0, j;
+    nt_draw_stats_t s = g_draw_stats;
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, "popup: quadros ");
+    nt_line_uint(&l, s.frames);
+    nt_line_str(&l, ", media ");
+    nt_line_uint(&l, s.frames ? s.sum_us / s.frames : 0);
+    nt_line_str(&l, " us, max ");
+    nt_line_uint(&l, s.max_us);
+    nt_line_str(&l, " us, recusados ");
+    nt_line_uint(&l, s.skipped);
+    nt_line_str(&l, ", fb ");
+    nt_line_hex(&l, s.last_addr);
+    nt_line_str(&l, " stride ");
+    nt_line_uint(&l, s.last_stride);
+    nt_line_str(&l, " formato ");
+    nt_line_uint(&l, s.last_fmt);
+    nt_log_write(&l);
+}
 
-    /* Monta os caminhos sem libc (o plugin não usa libc de usuário). */
-    static const char *const dirs[] = { "/PSP", "/PSP/COMMON", "/PSP/COMMON/NTROPHY" };
-    for (j = 0; j < 3; j++) {
-        const char *d = dirs[j];
-        i = 0;
-        while (dev[i] != '\0') { path[i] = dev[i]; i++; }
-        while (*d != '\0') path[i++] = *d++;
-        path[i] = '\0';
-        sceIoMkdir(path, 0777);   /* erro esperado se já existir */
-    }
-    {
-        const char *f = "/ntrophy.log";
-        while (*f != '\0') path[i++] = *f++;
-        path[i] = '\0';
-    }
-
-    /* "NTrophy 0.0.1 M0 carregado, modelo 03g\r\n" */
-    {
-        static const char *const parts[] = { "NTrophy ", NT_VERSION_STRING, " ", NT_MILESTONE,
-                                " carregado, modelo " };
-        int k, n = 0, code = model + 1;
-        for (k = 0; k < 5; k++) {
-            const char *p = parts[k];
-            while (*p != '\0') line[n++] = *p++;
-        }
-        if (code < 0 || code > 99) code = 0;
-        line[n++] = (char)('0' + code / 10);
-        line[n++] = (char)('0' + code % 10);
-        line[n++] = 'g';
-        line[n++] = '\r';
-        line[n++] = '\n';
-        line[n] = '\0';
-    }
-
-    SceUID fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
-    if (fd < 0)
-        return fd;
-    int len = nt_strlen(line);
-    int w = sceIoWrite(fd, line, len);
-    sceIoClose(fd);
-    return (w == len) ? 0 : -1;
+static void log_boot(int model)
+{
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, "NTrophy " NT_VERSION_STRING " " NT_MILESTONE " carregado, modelo ");
+    nt_line_uint(&l, (uint32_t)(model + 1));
+    nt_line_str(&l, "g, hook ");
+    nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
+    nt_log_write(&l);
 }
 
 static int nt_main(SceSize args, void *argp)
@@ -102,14 +121,41 @@ static int nt_main(SceSize args, void *argp)
     sceKernelDelayThread(2 * 1000 * 1000);
 
     int model = sceKernelGetModel();
-    const char *first = (model == NT_MODEL_GO) ? "ef0:" : "ms0:";
-    const char *second = (model == NT_MODEL_GO) ? "ms0:" : "ef0:";
+    nt_log_open(model);
+    log_boot(model);
+    if (!g_hook_ok) {
+        sceKernelExitDeleteThread(0);
+        return 0;
+    }
 
-    /* Falha aqui é silenciosa: o plugin nunca atrapalha o jogo. */
-    if (nt_write_boot_line(first, model) < 0)
-        nt_write_boot_line(second, model);
+    unsigned prev_buttons = 0;
+    int next_test = 0;
+    uint32_t was_active = 0;
+    for (;;) {
+        SceCtrlData pad;
+        unsigned buttons = 0;
+        if (sceCtrlPeekBufferPositive(&pad, 1) > 0)
+            buttons = pad.Buttons;
+        if ((buttons & NT_TEST_COMBO) == NT_TEST_COMBO
+            && (prev_buttons & NT_TEST_COMBO) != NT_TEST_COMBO) {
+            push_test(next_test);
+            next_test = (next_test + 1) % NT_TEST_COUNT;
+        }
+        prev_buttons = buttons;
 
-    sceKernelExitDeleteThread(0);
+        nt_overlay_service(&g_overlay, sceKernelGetSystemTimeLow());
+
+        /* Popup terminou: registra o custo do desenho. */
+        if (was_active && !g_overlay.active) {
+            log_stats();
+            nt_hook_reset_stats();
+        }
+        if (!was_active && g_overlay.active)
+            nt_hook_reset_stats();
+        was_active = g_overlay.active;
+
+        sceKernelDelayThread(NT_TICK_US);
+    }
     return 0;
 }
 
@@ -117,6 +163,11 @@ int module_start(SceSize args, void *argp)
 {
     (void)args;
     (void)argp;
+
+    nt_overlay_init(&g_overlay, g_popup_image);
+    /* Qualquer falha deixa o jogo seguir sem overlay. */
+    g_hook_ok = (nt_hook_install(&g_overlay) == 0);
+
     SceUID th = sceKernelCreateThread("ntrophy", nt_main, NT_THREAD_PRIORITY,
                                       NT_THREAD_STACK, 0, NULL);
     if (th >= 0)

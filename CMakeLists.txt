@@ -17,6 +17,7 @@ if(PSP)
     # ---------------------------------------------------------------- alvo psp
     # Toolchain do pspdev (psp-cmake). O pspdev.cmake define
     # _PSP_FW_VERSION=600; o projeto mira 6.61 (ESPECIFICACAO.md, seção 5).
+    enable_language(ASM)   # stubs do SystemCtrl (plugin/stubs)
     remove_definitions(-D_PSP_FW_VERSION=600)
     add_compile_definitions(_PSP_FW_VERSION=661)
     # -G0: sem small data, necessário para PRX realocáveis (mesmas flags dos
