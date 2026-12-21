@@ -16,11 +16,15 @@ add_prx_module(ntrophy main.c hook.c nt_log.c ach_psp.c rc_alloc.c exports.exp)
 
 target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
 target_link_options(ntrophy PRIVATE -nostdlib)
+# Grupo: o rcheevos (via nt_core) usa funções do SysclibForKernel (pspkernel)
+# e de ponto flutuante do libgcc, e a ordem simples de -l não resolve isso.
 target_link_libraries(ntrophy PRIVATE
-    nt_core
+    -Wl,--start-group
+    nt_core nt_rcheevos
     nt_sctrl_stubs
     pspge_driver psprtc_driver pspdebug pspdisplay_driver pspctrl_driver pspmodinfo pspsdk pspkernel
     gcc
+    -Wl,--end-group
 )
 
 # Orçamento: PRX com até 150 KB (ESPECIFICACAO.md, seção 2).
