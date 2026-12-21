@@ -34,7 +34,7 @@ NTrophy 0.0.1 M1 carregado, modelo 03g, hook ok
 fb novo: 0x04000000 stride 512 formato 3 sync 1, chamadas ate agora 1
 fb novo: 0x04088000 stride 512 formato 3 sync 1, chamadas ate agora 2
 teste: popup 1 enfileirado
-popup: chamadas do jogo 273, quadros desenhados 273, media 850 us, max 1100 us, recusados 0, fb 0x04088000 stride 512 formato 3
+popup: chamadas do jogo 273, quadros desenhados 273, media 600 us, max 900 us, espera GE media 2000 us, recusados 0, fb 0x04088000 stride 512 formato 3
 ```
 
 - `hook ok`: o hook foi instalado. `hook FALHOU` significa que o plugin desistiu e o jogo seguiu sem popup.
@@ -42,6 +42,7 @@ popup: chamadas do jogo 273, quadros desenhados 273, media 850 us, max 1100 us, 
 - `chamadas do jogo`: quantas vezes o jogo trocou a imagem da tela enquanto o popup estava ativo. Perto de 0 significa que o jogo não troca a imagem por esse caminho naquele momento.
 - `quadros desenhados`: quantos quadros o popup apareceu. A 60 fps, cerca de 270; a 30 fps, cerca de 135.
 - `media` e `max`: tempo de desenho por quadro. A meta é média abaixo de 1000 us.
+- `espera GE media`: quanto o jogo esperou o chip gráfico terminar antes do desenho. Só acontece com popup na tela.
 - `recusados`: quadros em que o framebuffer não era reconhecido. Deve ser 0.
 - `formato`: 0 = 565, 1 = 5551, 2 = 4444, 3 = 8888.
 
