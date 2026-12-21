@@ -228,3 +228,22 @@ Mudanças:
 
 - O envio sai da chamada `sceGeDrawSync`/`sceGeListSync` do jogo e passa para a thread de vblank do plugin. Depois de cada vblank, a cada 1 ms, se o GE está parado, a thread tenta enviar.
 - Teste em passos, com uma linha no log antes de cada um: passo 1, lista vazia (só FINISH e END) com contexto e callback; passo 2, a lista do desenho. Se travar no passo 1, a causa é o envio (contexto, callback ou parâmetros de `sceGeListEnQueue`); se travar no passo 2, é o conteúdo da lista.
+
+## D-027 · Fechamento do M1 com o desenho pela CPU (M1)
+
+Log de 21/12/2026 (D-026): o PSP trava já no passo 1, ao enviar uma lista vazia ao GE. O problema é o envio em si (memória da lista, do contexto ou do callback, ou parâmetros de `sceGeListEnQueue`), não o conteúdo do desenho. Cada tentativa desliga o PSP e arrisca o Memory Stick. Decidido com o usuário: fechar o M1 com o desenho pela CPU e voltar ao GE depois, num homebrew de teste isolado, sem jogo.
+
+O plugin fica só com o modo automático:
+
+- **Troca de buffer** (5 ou mais trocas em 500 ms, como o GTA VCS): desenho no início do vblank no buffer em tela, com pixels de controle e reparo com o GE parado. Estável no teste.
+- **Buffer único** (como o Midnight Club): duas passadas por quadro, no estilo do PSP-HUD, com a mistura idempotente. Pisca levemente, sem atrapalhar a leitura.
+
+Saíram: os modos 1, 2, 4, 6 e 7, a troca de modo com L + R + cima, os hooks de `sceGeDrawSync`/`sceGeListSync` do jogo e o desenho pelo GE (`plugin/ge_draw.c`). O PRX voltou a 38 KB.
+
+Critérios do M1:
+
+| Critério | Resultado |
+| --- | --- |
+| Design aprovado | Sim (D-011, sem a marca NT) |
+| Popup em 3 jogos sem falhas visuais | 2 jogos testados (GTA VCS estável; Midnight Club com piscada leve). Falta um terceiro. |
+| Desenho em menos de 1 ms | Não: 2,3 a 2,7 ms em média pela CPU. Fica como limitação até o desenho pelo GE. |
