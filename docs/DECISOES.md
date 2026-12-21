@@ -185,3 +185,13 @@ A segunda passada repõe o que o jogo apagou durante o quadro. O HUD dele é tex
 Por isso o NTrophy usa uma mistura idempotente (`nt_canvas_blend_marked` em `core/`). Cada pixel escrito guarda um resumo de 16 bits num buffer de marcas (9,8 KB). Na passada seguinte, um pixel que ainda tem o valor escrito é pulado, e só o que o jogo redesenhou é misturado de novo. A animação usa o mesmo instante nas duas passadas do quadro, para as marcas continuarem válidas.
 
 No modo automático (5), jogos com troca de buffer usam o vblank (GTA VCS) e jogos de buffer único usam o modo HUD (Midnight Club). O modo HUD também pode ser escolhido sozinho (6). O código é próprio; do PSP-HUD vem só a ideia do tempo das passadas, sem cópia de código.
+
+## D-023 · Popup com aspecto de glitch no modo HUD (M1)
+
+Log de 21/12/2026: o popup aparece sempre nos dois jogos, mas tem falhas de quadro.
+
+- Cada passada do modo HUD redesenha de 3.000 a 4.800 pixels (de 11.264), ou seja, o jogo apaga de 25% a 40% do popup entre as passadas.
+- Cada passada leva de 3,4 a 4,5 ms, com máximo de 7 ms. O feixe de varredura percorre uma linha a cada cerca de 61 µs; o popup tem 44 linhas e começa na linha 10. Desenhando a 80 µs ou mais por linha, o feixe alcança o desenho e mostra linhas sem o popup, o que dá o aspecto de glitch.
+- A mistura idempotente não tinha o caminho rápido de 8888 (formato dos dois jogos). Agora tem, com o mesmo arredondamento (teste em `tests/test_pixel.c`).
+- O log passa a registrar a linha de varredura no início e no fim da primeira passada. Se o fim continuar depois da linha 54 (o fim do popup), o desenho por CPU não alcança o feixe, e o próximo passo é desenhar pelo GE.
+- O PSP-HUD não rouba o hook: ele procura na tabela de syscalls o endereço original (`hud/apihook.c:143-200`), que o NTrophy já trocou no `module_start`. Sem achar, ele usa o próprio desenho por thread, no canto dele da tela.
