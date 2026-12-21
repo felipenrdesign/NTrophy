@@ -511,6 +511,7 @@ Os maiores riscos são o mapeamento de memória por jogo, o TLS no PSP e a aprov
 - Wi-Fi limitado ao que o PSP suporta (802.11b, 2,4 GHz).
 - Sem hardcore, placares e rich presence na v1.
 - A aparência no XMB do save data depende do firmware e do CFW.
+- O popup é desenhado pela CPU: 2,3 a 2,7 ms por quadro no PSP-3000, acima da meta de 1 ms, e com piscada leve em jogos de buffer único, como o Midnight Club. O desenho pelo GE travou o PSP e fica para depois (docs/DECISOES.md, D-027).
 
 ## 16. Roteiro de prompts para o Claude Opus
 
