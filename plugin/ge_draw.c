@@ -37,9 +37,8 @@
 #include <pspdisplay.h>
 
 nt_ge_stats_t g_ge_stats;
-volatile int g_ge_gate;
-volatile int g_ge_first_result;
-volatile int g_ge_first_done;
+volatile int g_ge_step;
+volatile int g_ge_result;
 static int g_cbid = -1;
 
 static void ge_cb_dummy(int id, void *arg)
@@ -160,8 +159,36 @@ static int list_busy(void)
     if (st == PSP_GE_LIST_QUEUED || st == PSP_GE_LIST_DRAWING_DONE || st == PSP_GE_LIST_STALL_REACHED)
         return 1;
     g_qid = -1;
-    if (g_ge_gate == 2 && !g_ge_first_done)
-        g_ge_first_done = 1;   /* a primeira lista terminou sem travar */
+    /* A lista do passo atual terminou sem travar. */
+    if (g_ge_step == NT_GE_STEP_NOOP_SENT)
+        g_ge_step = NT_GE_STEP_NOOP_DONE;
+    else if (g_ge_step == NT_GE_STEP_DRAW_SENT)
+        g_ge_step = NT_GE_STEP_DRAW_DONE;
+    return 0;
+}
+
+static uint32_t g_noop[4] __attribute__((aligned(64)));
+
+static int send_noop(void)
+{
+    if (list_busy())
+        return 0;
+    g_noop[0] = (0x0Fu << 24);   /* FINISH */
+    g_noop[1] = (0x0Cu << 24);   /* END */
+    sceKernelDcacheWritebackRange(g_noop, 64);
+    PspGeListArgs args;
+    args.size = sizeof args;
+    args.context = &g_ctx;
+    args.numStacks = 0;
+    args.stacks = 0;
+    int qid = sceGeListEnQueue(g_noop, 0, g_cbid, &args);
+    g_ge_result = qid;
+    if (qid < 0) {
+        g_ge_step = NT_GE_STEP_FAILED;
+        return qid;
+    }
+    g_qid = qid;
+    g_ge_step = NT_GE_STEP_NOOP_SENT;
     return 0;
 }
 
@@ -192,15 +219,26 @@ static inline uint32_t cmd(int c, uint32_t arg)
 int nt_ge_try_draw(const nt_overlay_t *ov, const nt_overlay_frame_t *f)
 {
     /*
-     * Diagnóstico: antes do primeiro envio da sessão, a thread do plugin grava
-     * uma linha no log (D-025). Assim, se travar, o log mostra em que passo.
+     * Diagnóstico em passos (D-026). A thread principal grava cada passo no
+     * log antes de liberar o seguinte; se travar, a última linha diz onde.
+     *   1. lista vazia (só FINISH e END), com contexto e callback;
+     *   2. lista com o desenho do popup.
      */
-    if (g_ge_gate == 0) {
-        g_ge_gate = 1;
+    if (g_cbid < 0)
+        return 0;
+    switch (g_ge_step) {
+    case NT_GE_STEP_IDLE:
+        g_ge_step = NT_GE_STEP_NOOP_ASK;
+        return 0;
+    case NT_GE_STEP_NOOP_GO:
+        return send_noop();
+    case NT_GE_STEP_DRAW_GO:
+    case NT_GE_STEP_DRAW_DONE:
+        break;
+    default:
+        list_busy();   /* atualiza o fim da lista do passo */
         return 0;
     }
-    if (g_ge_gate == 1 || g_cbid < 0)
-        return 0;
     if (!g_popup_ready || ov->start_us != g_popup_start) {
         if (list_busy()) {   /* a lista anterior ainda lê a textura */
             g_ge_stats.busy++;
@@ -316,8 +354,10 @@ int nt_ge_try_draw(const nt_overlay_t *ov, const nt_overlay_frame_t *f)
     args.numStacks = 0;
     args.stacks = 0;
     int qid = sceGeListEnQueue(g_list, 0, g_cbid, &args);
-    if (g_ge_first_result == 0)
-        g_ge_first_result = (qid < 0) ? qid : qid + 1;
+    if (g_ge_step == NT_GE_STEP_DRAW_GO) {
+        g_ge_result = qid;
+        g_ge_step = (qid < 0) ? NT_GE_STEP_FAILED : NT_GE_STEP_DRAW_SENT;
+    }
     if (qid < 0) {
         g_ge_stats.errors++;
         g_ge_stats.last_error = (uint32_t)qid;
