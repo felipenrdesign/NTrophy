@@ -168,7 +168,9 @@ static void log_stats(void)
     nt_line_uint(&l, s.max_us);
     nt_line_str(&l, " us, espera GE media ");
     nt_line_uint(&l, s.frames ? s.ge_wait_sum_us / s.frames : 0);
-    nt_line_str(&l, " us, recusados ");
+    nt_line_str(&l, " us, reparos ");
+    nt_line_uint(&l, s.repairs);
+    nt_line_str(&l, ", recusados ");
     nt_line_uint(&l, s.skipped);
     nt_line_str(&l, ", fb ");
     nt_line_hex(&l, s.last_addr);
@@ -189,6 +191,8 @@ static void log_boot(int model)
     nt_line_uint(&l, (uint32_t)(model + 1));
     nt_line_str(&l, "g, hook ");
     nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
+    nt_line_str(&l, ", saida ");
+    nt_line_str(&l, g_exit_hook_ok ? "ok" : "FALHOU");
     nt_line_str(&l, ", modo inicial ");
     nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
     nt_line_str(&l, " ");
@@ -215,7 +219,7 @@ static int nt_main(SceSize args, void *argp)
     unsigned prev_buttons = 0;
     int next_test = 0;
     uint32_t was_active = 0;
-    for (;;) {
+    while (!g_stopping) {
         SceCtrlData pad;
         unsigned buttons = 0;
         if (sceCtrlPeekBufferPositive(&pad, 1) > 0)
@@ -255,6 +259,7 @@ static int nt_main(SceSize args, void *argp)
 
         sceKernelDelayThread(NT_TICK_US);
     }
+    sceKernelExitDeleteThread(0);
     return 0;
 }
 

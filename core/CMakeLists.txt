@@ -13,5 +13,11 @@ target_compile_features(nt_core PUBLIC c_std_11)
 set_target_properties(nt_core PROPERTIES C_EXTENSIONS OFF)
 target_compile_options(nt_core PRIVATE ${NT_WARNINGS})
 
+# A mistura roda a cada quadro com popup: no PSP vale trocar tamanho por
+# velocidade só nesse arquivo (o resto fica com -Os).
+if(PSP)
+    set_source_files_properties(src/nt_pixel.c PROPERTIES COMPILE_OPTIONS "-O2")
+endif()
+
 # A regra de ouro (nenhum header do pspsdk em core/) é verificada pelo teste
 # core_no_pspsdk em tests/CMakeLists.txt.
