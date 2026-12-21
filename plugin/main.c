@@ -179,6 +179,12 @@ static void log_stats(void)
     nt_line_uint(&l, s.hud_passes);
     nt_line_str(&l, "/");
     nt_line_uint(&l, s.hud_pixels);
+    nt_line_str(&l, ", linha inicio/fim/max ");
+    nt_line_uint(&l, s.hc_samples ? s.hc_start_sum / s.hc_samples : 0);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, s.hc_samples ? s.hc_end_sum / s.hc_samples : 0);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, s.hc_end_max);
     nt_line_str(&l, ", fim do GE troca/tela ");
     nt_line_uint(&l, s.ge_end_back);
     nt_line_str(&l, "/");

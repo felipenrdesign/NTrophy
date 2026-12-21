@@ -24,6 +24,9 @@
  *  - sceDisplayGetFrameBuf: pspsdk src/display/pspdisplay.h:113,
  *    sceDisplay_driver 0xEEDA2E54 (sceDisplay_driver.S:45), remapeado
  *    (nid_660_data.c:470). sync 0 (PSP_DISPLAY_SETBUF_IMMEDIATE) = buffer na tela.
+ *  - sceDisplayGetCurrentHcount: pspsdk src/display/pspdisplay.h:148,
+ *    sceDisplay_driver 0x773DD3A3 (sceDisplay_driver.S:81), remapeado
+ *    (nid_660_data.c:481). Linha de varredura atual, usada como diagnóstico.
  *  - sceDisplayGetVcount: pspsdk src/display/pspdisplay.h:118, sceDisplay_driver
  *    0x9C6EAAD7, remapeado (nid_660_data.c:474)
  *  - sceGeDrawSync / sceGeListSync (usuário): biblioteca "sceGe_user" do
@@ -414,8 +417,15 @@ static void hud_frame(void)
     }
 
     g_draw_busy = 1;
+    uint32_t h0 = (uint32_t)sceDisplayGetCurrentHcount();
     uint32_t dt = g_stopping ? 0 : hud_draw(ov, &f);
+    uint32_t h1 = (uint32_t)sceDisplayGetCurrentHcount();
     g_draw_busy = 0;
+    g_draw_stats.hc_start_sum += h0;
+    g_draw_stats.hc_end_sum += h1;
+    g_draw_stats.hc_samples++;
+    if (h1 > g_draw_stats.hc_end_max)
+        g_draw_stats.hc_end_max = h1;
 
     /* Mesma conta do PSP-HUD: espera o quadro quase inteiro e redesenha. */
     const int period = 16683;   /* 59,94 Hz */
@@ -594,4 +604,8 @@ void nt_hook_reset_stats(void)
     g_draw_stats.ge_end_screen = 0;
     g_draw_stats.hud_passes = 0;
     g_draw_stats.hud_pixels = 0;
+    g_draw_stats.hc_start_sum = 0;
+    g_draw_stats.hc_end_sum = 0;
+    g_draw_stats.hc_end_max = 0;
+    g_draw_stats.hc_samples = 0;
 }
