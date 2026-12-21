@@ -1,9 +1,9 @@
 /*
  * NTrophy - plugin de kernel (marco M1).
  *
- * Instala o hook de vídeo e mostra popups de teste com L + R + baixo (direcional).
- * L + R + cima troca o modo de desenho (diagnóstico, D-017, D-020 a D-022).
- * Ainda não lê a RAM do jogo nem grava troféus. Ver docs/TESTE_M1.md.
+ * Desenha o popup no jogo (plugin/hook.c) e mostra popups de teste com
+ * L + R + baixo (direcional). Ainda não lê a RAM do jogo nem grava troféus.
+ * Ver docs/TESTE_M1.md.
  *
  * Referências (pspsdk 9ca69fab, ARK-4 7c03c373):
  *  - PSP_MODULE_INFO: src/user/pspmoduleinfo.h:49. Atributo 0x1007 (kernel e
@@ -17,7 +17,7 @@
  *  - sceCtrlPeekBufferPositive: src/ctrl/pspctrl.h:264, sceCtrl_driver
  *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:435)
- *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:53,57,61,63,132
+ *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:57,61,63,132
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
@@ -25,7 +25,6 @@
 #include <pspctrl.h>
 
 #include "hook.h"
-#include "ge_draw.h"
 #include "nt_log.h"
 #include "nt/nt_overlay.h"
 #include "nt/nt_version.h"
@@ -39,14 +38,10 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 
 /* L + R + baixo: START e SELECT costumam ser usados por outros plugins. */
 #define NT_TEST_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN)
-/* L + R + cima: troca o modo de desenho (diagnóstico do M1, D-017). */
-#define NT_MODE_COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_UP)
 
-/* Thread do modo vblank: precisa acordar antes das threads do jogo. */
+/* Thread de desenho: precisa acordar antes das threads do jogo. */
 #define NT_VBLANK_PRIORITY 0x11
 #define NT_VBLANK_STACK    0x2000
-
-static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE", "auto", "HUD", "GPU" };
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;
@@ -79,19 +74,9 @@ static void push_test(int i)
     c.kind = k_tests[i].kind;
     c.tier = k_tests[i].tier;
     c.lang = NT_LANG_PT;
-    /* "Modo N: <título>", para o modo aparecer na tela. */
-    int n = 0;
-    const char *pre = "Modo ";
-    while (*pre != '\0') c.title[n++] = *pre++;
-    c.title[n++] = (char)('1' + g_draw_mode);
-    if (g_draw_mode == NT_DRAW_AUTO) {
-        c.title[n++] = g_auto_swap ? 'v' : 'h';
-    }
-    c.title[n++] = ':';
-    c.title[n++] = ' ';
     const char *s = k_tests[i].title;
-    for (int k = 0; s[k] != '\0' && n < NT_TITLE_MAX - 1; k++)
-        c.title[n++] = s[k];
+    for (int k = 0; s[k] != '\0' && k < NT_TITLE_MAX - 1; k++)
+        c.title[k] = s[k];
 
     nt_line_t l;
     nt_line_start(&l);
@@ -158,53 +143,30 @@ static void log_stats(void)
     nt_draw_stats_t s = g_draw_stats;
     nt_line_t l;
     nt_line_start(&l);
-    nt_line_str(&l, "popup (modo ");
-    nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
-    nt_line_str(&l, " ");
-    nt_line_str(&l, k_mode_names[g_draw_mode]);
-    if (g_draw_mode == NT_DRAW_AUTO)
-        nt_line_str(&l, g_auto_swap ? ", usando vblank" : ", usando HUD");
-    nt_line_str(&l, "): chamadas do jogo ");
+    nt_line_str(&l, g_swap_mode ? "popup (troca de buffer): trocas " : "popup (buffer unico): trocas ");
     nt_line_uint(&l, s.calls - g_calls_at_start);
-    nt_line_str(&l, ", quadros desenhados ");
+    nt_line_str(&l, ", desenhos ");
     nt_line_uint(&l, s.frames);
     nt_line_str(&l, ", media ");
     nt_line_uint(&l, s.frames ? s.sum_us / s.frames : 0);
     nt_line_str(&l, " us, max ");
     nt_line_uint(&l, s.max_us);
-    nt_line_str(&l, " us, espera GE media ");
-    nt_line_uint(&l, s.frames ? s.ge_wait_sum_us / s.frames : 0);
-    nt_line_str(&l, " us, reparos ");
-    nt_line_uint(&l, s.repairs);
-    nt_line_str(&l, ", HUD passadas/pixels ");
-    nt_line_uint(&l, s.hud_passes);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, s.hud_pixels);
-    nt_line_str(&l, ", linha inicio/fim/max ");
-    nt_line_uint(&l, s.hc_samples ? s.hc_start_sum / s.hc_samples : 0);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, s.hc_samples ? s.hc_end_sum / s.hc_samples : 0);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, s.hc_end_max);
-    nt_line_str(&l, ", GPU listas/ocupado/intacto/erros ");
-    nt_line_uint(&l, g_ge_stats.enqueued);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, g_ge_stats.busy);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, g_ge_stats.unchanged);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, g_ge_stats.errors);
-    if (g_ge_stats.errors) {
-        nt_line_str(&l, " (");
-        nt_line_hex(&l, g_ge_stats.last_error);
-        nt_line_str(&l, ")");
+    nt_line_str(&l, " us");
+    if (g_swap_mode) {
+        nt_line_str(&l, ", reparos ");
+        nt_line_uint(&l, s.repairs);
+    } else {
+        nt_line_str(&l, ", passadas/pixels ");
+        nt_line_uint(&l, s.passes);
+        nt_line_str(&l, "/");
+        nt_line_uint(&l, s.pixels);
+        nt_line_str(&l, ", linha inicio/fim/max ");
+        nt_line_uint(&l, s.hc_samples ? s.hc_start_sum / s.hc_samples : 0);
+        nt_line_str(&l, "/");
+        nt_line_uint(&l, s.hc_samples ? s.hc_end_sum / s.hc_samples : 0);
+        nt_line_str(&l, "/");
+        nt_line_uint(&l, s.hc_end_max);
     }
-    nt_line_str(&l, ", controle ");
-    nt_line_uint(&l, g_ge_stats.probes);
-    nt_line_str(&l, ", fim do GE troca/tela ");
-    nt_line_uint(&l, s.ge_end_back);
-    nt_line_str(&l, "/");
-    nt_line_uint(&l, s.ge_end_screen);
     nt_line_str(&l, ", recusados ");
     nt_line_uint(&l, s.skipped);
     nt_line_str(&l, ", fb ");
@@ -228,12 +190,6 @@ static void log_boot(int model)
     nt_line_str(&l, g_hook_ok ? "ok" : "FALHOU");
     nt_line_str(&l, ", saida ");
     nt_line_str(&l, g_exit_hook_ok ? "ok" : "FALHOU");
-    nt_line_str(&l, ", ge ");
-    nt_line_str(&l, g_ge_hook_ok ? "ok" : "FALHOU");
-    nt_line_str(&l, ", modo inicial ");
-    nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
-    nt_line_str(&l, " ");
-    nt_line_str(&l, k_mode_names[g_draw_mode]);
     nt_log_write(&l);
 }
 
@@ -253,23 +209,7 @@ static int nt_main(SceSize args, void *argp)
         return 0;
     }
 
-    {
-        int cb = nt_ge_init();
-        nt_line_t l;
-        nt_line_start(&l);
-        nt_line_str(&l, "ge: callback ");
-        if (cb < 0) {
-            nt_line_str(&l, "FALHOU ");
-            nt_line_hex(&l, (uint32_t)cb);
-        } else {
-            nt_line_str(&l, "ok ");
-            nt_line_uint(&l, (uint32_t)cb);
-        }
-        nt_log_write(&l);
-    }
-
     unsigned prev_buttons = 0;
-    int ge_logged_result = 0, ge_logged_done = 0;
     int next_test = 0;
     uint32_t was_active = 0;
     while (!g_stopping) {
@@ -281,45 +221,10 @@ static int nt_main(SceSize args, void *argp)
             push_test(next_test);
             next_test = (next_test + 1) % NT_TEST_COUNT;
         }
-        if (pressed(buttons, prev_buttons, NT_MODE_COMBO) && !g_overlay.active) {
-            g_draw_mode = (g_draw_mode + 1) % NT_DRAW_MODES;
-            nt_line_t l;
-            nt_line_start(&l);
-            nt_line_str(&l, "modo de desenho: ");
-            nt_line_uint(&l, (uint32_t)g_draw_mode + 1);
-            nt_line_str(&l, " ");
-            nt_line_str(&l, k_mode_names[g_draw_mode]);
-            nt_log_write(&l);
-            /* Mostra um popup para confirmar o modo escolhido. */
-            push_test(next_test);
-            next_test = (next_test + 1) % NT_TEST_COUNT;
-        }
         prev_buttons = buttons;
 
         watch_framebuffers();
 
-        /* Diagnóstico do GE em passos (D-026): grava antes de liberar. */
-        {
-            int st = g_ge_step;
-            const char *msg = 0;
-            if (st == NT_GE_STEP_NOOP_ASK) { msg = "ge: passo 1, vou enviar lista vazia"; g_ge_step = NT_GE_STEP_NOOP_GO; }
-            else if (st == NT_GE_STEP_NOOP_DONE) { msg = "ge: passo 1 ok, lista vazia terminou; passo 2, vou enviar o desenho"; g_ge_step = NT_GE_STEP_DRAW_GO; }
-            else if (st == NT_GE_STEP_DRAW_DONE && !ge_logged_done) { msg = "ge: passo 2 ok, desenho terminou"; ge_logged_done = 1; }
-            else if (st == NT_GE_STEP_FAILED && !ge_logged_result) {
-                nt_line_t l;
-                nt_line_start(&l);
-                nt_line_str(&l, "ge: envio recusado ");
-                nt_line_hex(&l, (uint32_t)g_ge_result);
-                nt_log_write(&l);
-                ge_logged_result = 1;
-            }
-            if (msg != 0) {
-                nt_line_t l;
-                nt_line_start(&l);
-                nt_line_str(&l, msg);
-                nt_log_write(&l);
-            }
-        }
         nt_overlay_service(&g_overlay, sceKernelGetSystemTimeLow());
 
         /* Popup terminou: registra o custo do desenho. */

@@ -11,7 +11,7 @@ add_library(nt_sctrl_stubs STATIC
 )
 target_include_directories(nt_sctrl_stubs PRIVATE ${ARK4_DIR}/libs/SystemCtrlForKernel)
 
-add_prx_module(ntrophy main.c hook.c ge_draw.c nt_log.c exports.exp)
+add_prx_module(ntrophy main.c hook.c nt_log.c exports.exp)
 
 target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
 target_link_options(ntrophy PRIVATE -nostdlib)
