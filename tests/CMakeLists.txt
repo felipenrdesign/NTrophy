@@ -39,6 +39,12 @@ endif()
 
 add_subdirectory(popup)
 
+# Ferramentas Python (tools/): conversor do JSON do RA e leitor dos arquivos.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_tools.py)
+endif()
+
 add_test(NAME core_no_pspsdk
     COMMAND ${CMAKE_COMMAND} -DCORE_DIR=${PROJECT_SOURCE_DIR}/core
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_core_portable.cmake)
