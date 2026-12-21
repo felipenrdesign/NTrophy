@@ -33,10 +33,13 @@ int main(void)
 
     /* Posições de repouso. */
     int x, y;
-    nt_overlay_rest_pos(NT_POS_TOP_LEFT, &x, &y);      NT_CHECK(x == 10 && y == 10);
-    nt_overlay_rest_pos(NT_POS_TOP_RIGHT, &x, &y);     NT_CHECK(x == 480 - 10 - 236 && y == 10);
-    nt_overlay_rest_pos(NT_POS_TOP_CENTER, &x, &y);    NT_CHECK(x == 122 && y == 10);
-    nt_overlay_rest_pos(NT_POS_BOTTOM_CENTER, &x, &y); NT_CHECK(x == 122 && y == 272 - 10 - 44);
+    nt_overlay_rest_pos(NT_POS_TOP_LEFT, &x, &y);      NT_CHECK(x == 0 && y == 10);
+    nt_overlay_rest_pos(NT_POS_TOP_RIGHT, &x, &y);     NT_CHECK(x == 480 - 256 && y == 10);
+    nt_overlay_rest_pos(NT_POS_TOP_CENTER, &x, &y);    NT_CHECK(x == 112 && y == 10);
+    nt_overlay_rest_pos(NT_POS_BOTTOM_CENTER, &x, &y); NT_CHECK(x == 112 && y == 272 - 10 - 44);
+    NT_CHECK(nt_overlay_edge(NT_POS_TOP_LEFT) == NT_EDGE_LEFT);
+    NT_CHECK(nt_overlay_edge(NT_POS_TOP_RIGHT) == NT_EDGE_RIGHT);
+    NT_CHECK(nt_overlay_edge(NT_POS_TOP_CENTER) == NT_EDGE_NONE);
 
     /* Fila: até 5, o sexto é descartado. */
     nt_overlay_init(&ov, image);
@@ -57,21 +60,21 @@ int main(void)
     nt_overlay_frame_t f = nt_overlay_frame(&ov, t0);
     NT_CHECK(!f.visible);                         /* opacidade 0 no instante inicial */
     f = nt_overlay_frame(&ov, t0 + MS(10));
-    NT_CHECK(f.visible && f.y < 10 && f.y >= -2 && f.opacity < 256);
+    NT_CHECK(f.visible && f.x < 0 && f.x > -256 && f.y == 10 && f.opacity < 256);
     unsigned last = 0;
-    int last_y = -100;
-    for (uint32_t t = 10; t < 250; t += 10) {     /* entrada: opacidade sobe, desce até o repouso */
+    int last_x = -1000;
+    for (uint32_t t = 10; t < 250; t += 10) {     /* entrada pela esquerda */
         f = nt_overlay_frame(&ov, t0 + MS(t));
-        NT_CHECK(f.visible && f.opacity >= last && f.y >= last_y && f.y <= 10);
+        NT_CHECK(f.visible && f.opacity >= last && f.x >= last_x && f.x <= 0 && f.y == 10);
         last = f.opacity;
-        last_y = f.y;
+        last_x = f.x;
     }
     f = nt_overlay_frame(&ov, t0 + MS(250));
-    NT_CHECK(f.visible && f.opacity == 256 && f.x == 10 && f.y == 10);
+    NT_CHECK(f.visible && f.opacity == 256 && f.x == 0 && f.y == 10);
     f = nt_overlay_frame(&ov, t0 + MS(4249));
-    NT_CHECK(f.opacity == 256 && f.y == 10);
-    f = nt_overlay_frame(&ov, t0 + MS(4400));     /* saída */
-    NT_CHECK(f.visible && f.opacity < 256 && f.y < 10);
+    NT_CHECK(f.opacity == 256 && f.x == 0);
+    f = nt_overlay_frame(&ov, t0 + MS(4400));     /* saída pela esquerda */
+    NT_CHECK(f.visible && f.opacity < 256 && f.x < 0);
     f = nt_overlay_frame(&ov, t0 + MS(4550));
     NT_CHECK(!f.visible);
 
@@ -84,6 +87,15 @@ int main(void)
     NT_CHECK(!ov.active);
     nt_overlay_service(&ov, t0 + MS(4550 + 400));
     NT_CHECK(ov.active && ov.count == 3);
+
+    /* Superior direito entra pela direita. */
+    nt_overlay_init(&ov, image);
+    ov.position = NT_POS_TOP_RIGHT;
+    nt_popup_content_t cr = content("R", 5);
+    nt_overlay_push(&ov, &cr);
+    nt_overlay_service(&ov, 0);
+    f = nt_overlay_frame(&ov, MS(50));
+    NT_CHECK(f.visible && f.x > 224 && f.y == 10);
 
     /* Inferior central entra por baixo. */
     nt_overlay_init(&ov, image);
@@ -107,7 +119,7 @@ int main(void)
     nt_canvas_t cv = { fb, 480, 272, 512, 9 };
     NT_CHECK(nt_overlay_draw(&ov, &cv, MS(500)) == 0);
     cv.fmt = NT_PF_8888;
-    NT_CHECK(nt_overlay_draw(&ov, &cv, MS(500)) > 236 * 40);
+    NT_CHECK(nt_overlay_draw(&ov, &cv, MS(500)) == 256 * 44);
 
     /* Título sem terminador é truncado com segurança. */
     nt_overlay_init(&ov, image);

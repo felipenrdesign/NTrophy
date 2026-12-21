@@ -31,8 +31,8 @@ extern "C" {
 #define NT_POPUP_MARGIN      10
 
 typedef enum {
-    NT_POS_TOP_LEFT      = 0,   /* padrão, estilo PS4 */
-    NT_POS_TOP_RIGHT     = 1,   /* estilo PS3 */
+    NT_POS_TOP_LEFT      = 0,   /* padrão: encostado na borda esquerda, entra pela esquerda */
+    NT_POS_TOP_RIGHT     = 1,   /* encostado na borda direita, entra pela direita */
     NT_POS_TOP_CENTER    = 2,
     NT_POS_BOTTOM_CENTER = 3
 } nt_position_t;
@@ -42,7 +42,7 @@ typedef struct {
     uint32_t hold_us;    /* 4 s, configurável (RF-10) */
     uint32_t exit_us;    /* 300 ms */
     uint32_t gap_us;     /* 400 ms entre popups */
-    int      slide_px;   /* 12 px */
+    int      slide_px;   /* 12 px, só nas posições centrais */
 } nt_timing_t;
 
 /* Lê o ícone <badge> em rgba (NT_ICON_BYTES). Retorna 0 se carregou. */
@@ -97,6 +97,9 @@ int nt_overlay_draw(const nt_overlay_t *ov, const nt_canvas_t *cv, uint32_t now_
 
 /* Posição de repouso do popup na tela. */
 void nt_overlay_rest_pos(int position, int *x, int *y);
+
+/* Borda da tela em que a posição encosta (nt_popup_edge_t). */
+int nt_overlay_edge(int position);
 
 #ifdef __cplusplus
 }

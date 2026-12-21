@@ -66,7 +66,7 @@ void nt_overlay_service(nt_overlay_t *ov, uint32_t now_us)
     if (ov->load_icon != NULL && c->badge[0] != '\0'
         && ov->load_icon(ov->loader_user, c->badge, ov->icon) == 0)
         icon = ov->icon;
-    nt_popup_compose(&ov->image, c, icon);
+    nt_popup_compose(&ov->image, c, icon, nt_overlay_edge(ov->position));
 
     ov->head = (uint8_t)((ov->head + 1) % NT_OVERLAY_QUEUE_MAX);
     ov->count--;
@@ -74,11 +74,22 @@ void nt_overlay_service(nt_overlay_t *ov, uint32_t now_us)
     ov->active = 1;   /* por último: a imagem já está pronta */
 }
 
+int nt_overlay_edge(int position)
+{
+    switch (position) {
+    case NT_POS_TOP_RIGHT: return NT_EDGE_RIGHT;
+    case NT_POS_TOP_CENTER:
+    case NT_POS_BOTTOM_CENTER: return NT_EDGE_NONE;
+    case NT_POS_TOP_LEFT:
+    default: return NT_EDGE_LEFT;
+    }
+}
+
 void nt_overlay_rest_pos(int position, int *x, int *y)
 {
     switch (position) {
     case NT_POS_TOP_RIGHT:
-        *x = NT_SCREEN_W - NT_POPUP_MARGIN - NT_POPUP_W;
+        *x = NT_SCREEN_W - NT_POPUP_W;
         *y = NT_POPUP_MARGIN;
         break;
     case NT_POS_TOP_CENTER:
@@ -91,7 +102,7 @@ void nt_overlay_rest_pos(int position, int *x, int *y)
         break;
     case NT_POS_TOP_LEFT:
     default:
-        *x = NT_POPUP_MARGIN;
+        *x = 0;
         *y = NT_POPUP_MARGIN;
         break;
     }
@@ -145,9 +156,20 @@ nt_overlay_frame_t nt_overlay_frame(const nt_overlay_t *ov, uint32_t now_us)
 
     int x, y;
     nt_overlay_rest_pos(ov->position, &x, &y);
-    int off = (int)(((unsigned)t->slide_px * slide + 128u) >> 8);
-    /* Entra a partir da borda mais próxima. */
-    y += (ov->position == NT_POS_BOTTOM_CENTER) ? off : -off;
+    /* Nas laterais, entra de fora da tela; no centro, desliza slide_px. */
+    switch (nt_overlay_edge(ov->position)) {
+    case NT_EDGE_LEFT:
+        x -= (int)(((unsigned)NT_POPUP_W * slide + 128u) >> 8);
+        break;
+    case NT_EDGE_RIGHT:
+        x += (int)(((unsigned)NT_POPUP_W * slide + 128u) >> 8);
+        break;
+    default: {
+        int off = (int)(((unsigned)t->slide_px * slide + 128u) >> 8);
+        y += (ov->position == NT_POS_BOTTOM_CENTER) ? off : -off;
+        break;
+    }
+    }
 
     f.visible = 1;
     f.x = x;
