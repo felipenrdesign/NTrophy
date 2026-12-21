@@ -28,13 +28,13 @@ const nt_scene_t nt_scenes[] = {
     { "platina",      NT_PF_8888, NT_POS_TOP_LEFT,
       C(NT_POPUP_PLATINUM, NT_TIER_PLATINUM, NT_LANG_PT, 0, "Midnight Club: L.A. Remix"), 0, 1000 },
 
-    /* Texto: título longo, inglês, 1 ponto. */
+    /* Texto: nome longo, inglês, acentos em 565. */
     { "titulo_longo", NT_PF_8888, NT_POS_TOP_LEFT, TROPHY(NT_TIER_BRONZE, 5, LONG_TITLE), 1, 1000 },
     { "ingles",       NT_PF_8888, NT_POS_TOP_LEFT,
       C(NT_POPUP_TROPHY, NT_TIER_GOLD, NT_LANG_EN, 25, "Street King"), 1, 1000 },
-    { "um_ponto",     NT_PF_565,  NT_POS_TOP_LEFT, TROPHY(NT_TIER_BRONZE, 1, "Ação, Atenção, Coração"), 1, 1000 },
+    { "acentos_565",  NT_PF_565,  NT_POS_TOP_LEFT, TROPHY(NT_TIER_BRONZE, 1, "Ação, Atenção, Coração"), 0, 1000 },
 
-    /* Animação: entrada (250 ms) e saída (300 ms, a partir de 4250 ms). */
+    /* Animação: entrada pela esquerda (250 ms) e saída (300 ms, a partir de 4250 ms). */
     { "anim_0020", NT_PF_8888, NT_POS_TOP_LEFT, TROPHY(NT_TIER_SILVER, 10, "Rei da Avenida"), 1, 20 },
     { "anim_0060", NT_PF_8888, NT_POS_TOP_LEFT, TROPHY(NT_TIER_SILVER, 10, "Rei da Avenida"), 1, 60 },
     { "anim_0125", NT_PF_8888, NT_POS_TOP_LEFT, TROPHY(NT_TIER_SILVER, 10, "Rei da Avenida"), 1, 125 },
