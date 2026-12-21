@@ -1,0 +1,104 @@
+#include <string.h>
+
+#include "nt/nt_pixel.h"
+#include "nt_test.h"
+
+static uint16_t fb16[8 * 4];
+static uint32_t fb32[8 * 4];
+static uint8_t px[4 * 4];   /* imagem 2x2 */
+
+static void set_px(int i, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+{
+    px[i * 4 + 0] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = a;
+}
+
+int main(void)
+{
+    /* nt_mul255 exato para todas as entradas. */
+    for (uint32_t x = 0; x <= 255; x++)
+        for (uint32_t y = 0; y <= 255; y++) {
+            uint32_t exp = (x * y * 2 + 255) / 510;   /* round(x*y/255) */
+            if (nt_mul255(x, y) != exp) { NT_CHECK(0); x = y = 256; }
+        }
+
+    /* Ida e volta sem perda em todos os valores de 16 bits. */
+    const int fmts16[3] = { NT_PF_565, NT_PF_5551, NT_PF_4444 };
+    nt_canvas_t c16 = { fb16, 8, 4, 8, NT_PF_565 };
+    for (int f = 0; f < 3; f++) {
+        c16.fmt = fmts16[f];
+        int bad = 0;
+        for (uint32_t v = 0; v <= 0xFFFF; v++) {
+            fb16[0] = (uint16_t)v;
+            uint32_t c = nt_canvas_get(&c16, 0, 0);
+            nt_canvas_put(&c16, 0, 0, c);
+            if (fb16[0] != v) bad++;
+        }
+        NT_CHECK(bad == 0);
+    }
+
+    /* Branco opaco sobre preto vira branco; alfa de destino preservado. */
+    set_px(0, 255, 255, 255, 255);
+    set_px(1, 0, 0, 0, 0);          /* transparente: não altera */
+    set_px(2, 128, 0, 0, 128);      /* vermelho a 50% pré-multiplicado */
+    set_px(3, 0, 0, 0, 255);
+    nt_image_t img = { px, 2, 2 };
+
+    nt_canvas_t c32 = { fb32, 8, 4, 8, NT_PF_8888 };
+    for (int i = 0; i < 32; i++) fb32[i] = 0x7F000000u;   /* preto, alfa 0x7F */
+    int n = nt_canvas_blend(&c32, 1, 1, &img, NT_OPACITY_MAX);
+    NT_CHECK(n == 3);
+    NT_CHECK_EQ_U32(fb32[1 * 8 + 1], 0x7FFFFFFFu);
+    NT_CHECK_EQ_U32(fb32[1 * 8 + 2], 0x7F000000u);
+    NT_CHECK_EQ_U32(fb32[2 * 8 + 1], 0x7F000080u);
+
+    /* 50% de opacidade global sobre branco. */
+    for (int i = 0; i < 32; i++) fb32[i] = 0xFFFFFFFFu;
+    set_px(0, 0, 0, 0, 255);
+    nt_canvas_blend(&c32, 0, 0, &img, 128);
+    NT_CHECK_EQ_U32(fb32[0] & 0xFF, 128);
+
+    /* 565: branco opaco vira 0xFFFF; transparente não mexe. */
+    c16.fmt = NT_PF_565;
+    memset(fb16, 0, sizeof fb16);
+    set_px(0, 255, 255, 255, 255);
+    nt_canvas_blend(&c16, 0, 0, &img, NT_OPACITY_MAX);
+    NT_CHECK_EQ_U32(fb16[0], 0xFFFF);
+    NT_CHECK_EQ_U32(fb16[1], 0);
+
+    /* 5551 e 4444 preservam os bits de alfa do destino. */
+    c16.fmt = NT_PF_5551;
+    fb16[0] = 0x8000;
+    nt_canvas_blend(&c16, 0, 0, &img, NT_OPACITY_MAX);
+    NT_CHECK_EQ_U32(fb16[0], 0xFFFF);
+    fb16[0] = 0x0000;
+    nt_canvas_blend(&c16, 0, 0, &img, NT_OPACITY_MAX);
+    NT_CHECK_EQ_U32(fb16[0], 0x7FFF);
+    c16.fmt = NT_PF_4444;
+    fb16[0] = 0x5000;
+    nt_canvas_blend(&c16, 0, 0, &img, NT_OPACITY_MAX);
+    NT_CHECK_EQ_U32(fb16[0], 0x5FFF);
+
+    /* Recorte: fora da tela, nas bordas, stride maior que a largura. */
+    nt_canvas_t c = { fb32, 6, 4, 8, NT_PF_8888 };
+    for (int i = 0; i < 32; i++) fb32[i] = 0;
+    set_px(0, 255, 255, 255, 255); set_px(1, 255, 255, 255, 255);
+    set_px(2, 255, 255, 255, 255); set_px(3, 255, 255, 255, 255);
+    NT_CHECK(nt_canvas_blend(&c, -2, 0, &img, 256) == 0);
+    NT_CHECK(nt_canvas_blend(&c, 6, 0, &img, 256) == 0);
+    NT_CHECK(nt_canvas_blend(&c, 0, 4, &img, 256) == 0);
+    NT_CHECK(nt_canvas_blend(&c, -1, -1, &img, 256) == 1);
+    NT_CHECK(nt_canvas_blend(&c, 5, 3, &img, 256) == 1);
+    NT_CHECK_EQ_U32(fb32[3 * 8 + 5], 0x00FFFFFFu);
+    NT_CHECK_EQ_U32(fb32[3 * 8 + 6], 0);   /* coluna além de width, dentro do stride */
+
+    /* Entradas inválidas. */
+    nt_canvas_t bad = { fb32, 6, 4, 8, 7 };
+    NT_CHECK(nt_canvas_blend(&bad, 0, 0, &img, 256) == -1);
+    bad.fmt = NT_PF_8888; bad.base = NULL;
+    NT_CHECK(nt_canvas_blend(&bad, 0, 0, &img, 256) == -1);
+    bad.base = fb32; bad.stride = 4;
+    NT_CHECK(nt_canvas_blend(&bad, 0, 0, &img, 256) == -1);
+    NT_CHECK(nt_canvas_blend(&c, 0, 0, &img, 0) == 0);
+
+    return NT_TEST_RESULT();
+}
