@@ -219,3 +219,12 @@ Mudanças, para achar a causa sem travar o uso normal:
 - O modo automático voltou a usar o modo HUD em jogos de buffer único (D-022). O desenho pelo GE só roda no modo 7, escolhido à mão com L + R + cima.
 - O plugin registra callbacks vazios com `sceGeSetCallback` e usa esse cbid na lista, em vez de -1. No PPSSPP o -1 vale "sem callback", mas no hardware isso não foi confirmado.
 - Antes do primeiro envio da sessão, a thread do plugin grava "ge: vou enviar a primeira lista"; depois, "aceita" ou "recusada" e "terminou". Se travar, a última linha do log diz o passo: no envio, na execução da lista ou depois dela.
+
+## D-026 · Travamento no envio da lista ao GE (M1)
+
+Log de 21/12/2026, versão de D-025: duas sessões travaram logo depois de "ge: vou enviar a primeira lista", no modo 7. O modo 6 (HUD) funcionou nas duas. Como o GE executa a lista em microssegundos, o log não separa "travou no envio" de "travou ao executar a lista".
+
+Mudanças:
+
+- O envio sai da chamada `sceGeDrawSync`/`sceGeListSync` do jogo e passa para a thread de vblank do plugin. Depois de cada vblank, a cada 1 ms, se o GE está parado, a thread tenta enviar.
+- Teste em passos, com uma linha no log antes de cada um: passo 1, lista vazia (só FINISH e END) com contexto e callback; passo 2, a lista do desenho. Se travar no passo 1, a causa é o envio (contexto, callback ou parâmetros de `sceGeListEnQueue`); se travar no passo 2, é o conteúdo da lista.
