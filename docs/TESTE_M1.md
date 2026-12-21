@@ -25,6 +25,10 @@ Observe em cada popup:
 - se as cores estão certas (fundo escuro, troféus nas cores do tier);
 - se o jogo fica mais lento ou trava.
 
+## Modos de desenho (diagnóstico)
+
+**L + R + cima** troca o modo de desenho e mostra um popup no modo novo. O título do popup começa com "Modo 1", "Modo 2" ou "Modo 3". O plugin começa no modo 3. Teste os três em cada jogo e anote em quais o popup fica estável.
+
 ## Log esperado
 
 Em `ms0:/PSP/COMMON/NTROPHY/ntrophy.log`:
