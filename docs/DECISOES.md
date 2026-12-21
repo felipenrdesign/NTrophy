@@ -110,3 +110,13 @@ Log do GTA: Vice City Stories no PSP-3000, em 21/12/2026. O jogo usa 3 buffers n
 - **Correção:** com popup ativo, o hook chama `sceGeDrawSync(0)` antes de desenhar. A espera só acontece durante os 4,5 s do popup. O log passa a mostrar a espera média.
 - **Causa do custo:** leitura da VRAM sem cache, pixel a pixel. Agora o hook lê e escreve pelo endereço com cache, invalida as linhas do popup antes e faz writeback depois. A mistura em 8888 passou a tratar dois canais por multiplicação, com resultado idêntico ao caminho geral (teste em `tests/test_pixel.c`).
 - Alternativa, se a espera pelo GE derrubar o fps: desenhar pelo próprio GE, com uma lista enfileirada depois da do jogo. É mais complexo e fica para depois da medição.
+
+## D-017 · Três modos de desenho em teste (M1)
+
+Com a espera pelo GE (D-016), o popup passou a piscar no GTA VCS e sumiu do Midnight Club, que antes funcionava. Em vez de adivinhar a cada rodada no hardware, o plugin de diagnóstico tem três modos, trocados com L + R + cima. O modo aparece no título do popup e em cada linha do log:
+
+1. **quadro:** desenha no hook de `sceDisplaySetFrameBuf`, sem esperar o GE (comportamento do primeiro teste, agora pelo cache).
+2. **quadro+GE:** igual, mas espera o GE (D-016).
+3. **vblank:** uma thread de prioridade 0x11 acorda no início de cada vblank e desenha no buffer que acabou de entrar na tela, lido com `sceDisplayGetFrameBuf`. O GE já terminou esse buffer. Cada buffer recebe o popup uma vez. É o modo inicial.
+
+O modo que funcionar em mais jogos vira o padrão. Se nenhum servir, o próximo passo é desenhar pelo GE.
