@@ -15,7 +15,10 @@ void mgr_path(char *out, size_t cap, const char *dev, const char *rest);
 char *mgr_read_file(const char *path, size_t limit, size_t *len);
 int mgr_write_file(const char *path, const void *data, size_t len);
 void mgr_mkdirs(const char *dev);
-/* Varre <dev>/PSP/SAVEDATA. Retorna quantos jogos foram reconhecidos, ou -1. */
+/*
+ * Varre <dev>/PSP/SAVEDATA. Retorna quantos jogos foram reconhecidos, ou -1.
+ * Grava cada pasta lida em PSP/COMMON/NTROPHY/manager.log (diagnóstico).
+ */
 int mgr_scan_saves(nt_library_t *lib, const char *dev);
 
 /* mgr_config.c: config.ini (lido pelo plugin) e perfil (só do gerenciador). */

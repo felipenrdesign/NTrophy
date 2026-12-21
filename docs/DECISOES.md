@@ -306,3 +306,11 @@ Teste de 22/12/2026: os jogos apareceram só com o serial e a interface ficou le
   - troféus vetoriais calculados uma vez por tamanho e guardados como máscara;
   - `nt_ui` compilada com `-O2` no PSP.
 - **Medida no host** (`tests/ui/ui_bench.c`): de 1.192 µs para 108 µs por tela em média, ou seja, cerca de 11 vezes mais rápido. A conta para o PSP é uma estimativa; o tempo real precisa ser confirmado no hardware.
+
+## D-033 · Segundo teste do M4: nomes ainda faltando (M4)
+
+Print do usuário (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): todos os jogos com o serial no lugar do nome, e a interface ainda um pouco lenta.
+
+- O leitor de `PARAM.SFO` segue o mesmo layout do PPSSPP (`Core/ELF/ParamSFO.cpp:31-46`) e passa nos testes. A causa no hardware ainda não é conhecida. O gerenciador agora grava `PSP/COMMON/NTROPHY/manager.log`, com cada pasta lida, o tamanho do `PARAM.SFO`, o TITLE encontrado ou os 4 primeiros bytes do arquivo.
+- A barra de botões mostra versão, commit, clock da CPU e o tempo do último desenho. Isso confirma qual EBOOT está no PSP e mede a lentidão de verdade.
+- Mais velocidade: retângulos com cor fixa calculam a parte da fonte uma vez; as barras de título e de botões entram no fundo pré-desenhado, copiado com `memcpy`. No host, 77 µs por tela em média (antes 108). A repetição do direcional ficou em 300 ms + 60 ms.

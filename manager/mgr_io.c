@@ -121,13 +121,52 @@ void mgr_mkdirs(const char *dev)
 
 /* ------------------------------------------------------------ varredura */
 
+static SceUID g_log = -1;
+
+static void log_str(const char *s)
+{
+    if (g_log >= 0)
+        sceIoWrite(g_log, s, strlen(s));
+}
+
+static void log_int(int v)
+{
+    char b[12];
+    int n = 0;
+    unsigned u = v < 0 ? (unsigned)-v : (unsigned)v;
+    if (v < 0) log_str("-");
+    do { b[n++] = (char)('0' + u % 10); u /= 10; } while (u);
+    char r[12];
+    for (int i = 0; i < n; i++) r[i] = b[n - 1 - i];
+    r[n] = '\0';
+    log_str(r);
+}
+
+static void log_hex(unsigned v)
+{
+    char b[11] = "0x";
+    for (int i = 0; i < 8; i++)
+        b[2 + i] = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 0xF];
+    b[10] = '\0';
+    log_str(b);
+}
+
 int mgr_scan_saves(nt_library_t *lib, const char *dev)
 {
-    char dir[96];
+    char dir[96], lp[96];
+    mgr_path(lp, sizeof lp, dev, "/PSP/COMMON/NTROPHY/manager.log");
+    g_log = sceIoOpen(lp, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    log_str("varredura de saves\r\n");
     mgr_path(dir, sizeof dir, dev, "/PSP/SAVEDATA");
     SceUID d = sceIoDopen(dir);
-    if (d < 0)
+    if (d < 0) {
+        log_str("  nao abriu ");
+        log_str(dir);
+        log_str("\r\n");
+        if (g_log >= 0) sceIoClose(g_log);
+        g_log = -1;
         return -1;
+    }
     static SceIoDirent ent;
     int found = 0;
     for (;;) {
@@ -145,14 +184,39 @@ int mgr_scan_saves(nt_library_t *lib, const char *dev)
         for (const char *s = ent.d_name; *s && n < sizeof sfo_path - 12; s++) sfo_path[n++] = *s;
         memcpy(sfo_path + n, "/PARAM.SFO", 11);
         size_t len = 0;
+        log_str("  ");
+        log_str(ent.d_name);
+        SceUID fd = sceIoOpen(sfo_path, PSP_O_RDONLY, 0);
+        if (fd < 0) {
+            log_str(": PARAM.SFO nao abriu ");
+            log_hex((unsigned)fd);
+        } else {
+            log_str(": PARAM.SFO ");
+            log_int(sceIoLseek32(fd, 0, PSP_SEEK_END));
+            log_str(" bytes");
+            sceIoClose(fd);
+        }
         char *sfo = mgr_read_file(sfo_path, NT_SFO_MAX_SIZE, &len);
         if (sfo != NULL) {
-            nt_sfo_get_str((const uint8_t *)sfo, len, "TITLE", title, sizeof title);
+            int r = nt_sfo_get_str((const uint8_t *)sfo, len, "TITLE", title, sizeof title);
+            log_str(r == 0 ? ", TITLE \"" : ", sem TITLE, magic ");
+            if (r == 0) { log_str(title); log_str("\""); }
+            else log_hex(len >= 4 ? ((unsigned)(uint8_t)sfo[0] << 24 | (unsigned)(uint8_t)sfo[1] << 16
+                                     | (unsigned)(uint8_t)sfo[2] << 8 | (uint8_t)sfo[3]) : 0);
             free(sfo);
+        } else {
+            log_str(", leitura falhou");
         }
-        if (nt_lib_add_save(lib, ent.d_name, title) >= 0)
+        int gi = nt_lib_add_save(lib, ent.d_name, title);
+        log_str(gi >= 0 ? ", jogo reconhecido\r\n" : ", ignorado\r\n");
+        if (gi >= 0)
             found++;
     }
     sceIoDclose(d);
+    log_str("fim: ");
+    log_int(found);
+    log_str(" pastas de jogo\r\n");
+    if (g_log >= 0) sceIoClose(g_log);
+    g_log = -1;
     return found;
 }

@@ -1,5 +1,7 @@
 #include "nt/nt_ui.h"
 
+#include <string.h>
+
 #include "nt/nt_draw.h"
 #include "nt/nt_font.h"
 #include "nt/nt_overlay.h"
@@ -108,6 +110,11 @@ static void background_paint(const nt_canvas_t *cv)
         nt_draw_rect(cv, x, y, 2, 1, NT_ARGB(18, 0x8F, 0xD3, 0xE8));
         nt_draw_rect(cv, x, y + 9, 2, 1, NT_ARGB(10, 0x8F, 0xD3, 0xE8));
     }
+    /* Barras de título e de botões: iguais em todas as telas. */
+    nt_draw_rect(cv, 0, 0, W, TOP, C_BAR);
+    nt_draw_rect(cv, 0, TOP - 1, W, 1, C_LINE);
+    nt_draw_rect(cv, 0, H - BOTTOM, W, BOTTOM, C_BAR);
+    nt_draw_rect(cv, 0, H - BOTTOM, W, 1, C_LINE);
 }
 
 static void background(const nt_canvas_t *cv)
@@ -121,18 +128,12 @@ static void background(const nt_canvas_t *cv)
         background_paint(&bg);
         g_bg_ready = 1;
     }
-    for (int y = 0; y < H; y++) {
-        uint32_t *d = (uint32_t *)cv->base + (size_t)y * (size_t)cv->stride;
-        const uint32_t *s = g_bg + (size_t)y * W;
-        for (int x = 0; x < W; x++)
-            d[x] = s[x];
-    }
+    for (int y = 0; y < H; y++)
+        memcpy((uint32_t *)cv->base + (size_t)y * (size_t)cv->stride, g_bg + (size_t)y * W, W * 4u);
 }
 
 static void title_bar(const nt_ui_t *ui, const nt_canvas_t *cv, const char *title)
 {
-    nt_draw_rect(cv, 0, 0, W, TOP, C_BAR);
-    nt_draw_rect(cv, 0, TOP - 1, W, 1, C_LINE);
     nt_draw_trophy(cv, 10, 7, 16, C_TEXT);
     nt_draw_text_fit(cv, &nt_font_large, 32, 21, 300, title, C_TEXT);
     /* Usuário do RA à direita. */
@@ -174,10 +175,12 @@ static void button_glyph(const nt_canvas_t *cv, int x, int y, char b, uint32_t c
  * Legenda dos botões: pares "botão|texto" separados por ';'. Botão: X, O, T
  * (desenhados) ou texto curto como "L/R". Da direita para a esquerda.
  */
+static const char *g_build_id;
+
 static void button_bar(const nt_canvas_t *cv, const char *items)
 {
-    nt_draw_rect(cv, 0, H - BOTTOM, W, BOTTOM, C_BAR);
-    nt_draw_rect(cv, 0, H - BOTTOM, W, 1, C_LINE);
+    if (g_build_id != 0)
+        nt_draw_text(cv, &nt_font_small, 8, H - 7, g_build_id, C_FAINT);
     char buf[200];
     int n = 0;
     while (items[n] != '\0' && n < (int)sizeof buf - 1) {
@@ -764,6 +767,11 @@ static void draw_about(nt_ui_t *ui, const nt_canvas_t *cv)
 }
 
 /* ------------------------------------------------------------- API */
+
+void nt_ui_set_build_id(const char *id)
+{
+    g_build_id = id;
+}
 
 void nt_ui_init(nt_ui_t *ui, nt_library_t *lib, const nt_trophy_rec_t *recs, uint32_t nrecs)
 {

@@ -57,11 +57,31 @@ void nt_draw_rect(const nt_canvas_t *cv, int x, int y, int w, int h, uint32_t ar
     if (a == 0 || x0 >= x1 || y0 >= y1)
         return;
     if (cv->fmt == NT_PF_8888) {
+        /* Cor e alfa constantes: a parte da fonte é calculada uma vez. */
         uint32_t rgb = argb & 0xFFFFFFu;
+        uint32_t src_rb = ((rgb >> 16) & 0xFFu) | ((rgb & 0xFFu) << 16);
+        uint32_t src_g = (rgb >> 8) & 0xFFu;
+        if (a >= 255) {
+            uint32_t v = src_rb | (src_g << 8);
+            for (int py = y0; py < y1; py++) {
+                uint32_t *d = (uint32_t *)cv->base + (size_t)py * (size_t)cv->stride;
+                for (int px = x0; px < x1; px++)
+                    d[px] = v | (d[px] & 0xFF000000u);
+            }
+            return;
+        }
+        uint32_t inv = 255u - a;
+        uint32_t add_rb = src_rb * a + 0x00800080u, add_g = src_g * a + 0x80u;
         for (int py = y0; py < y1; py++) {
             uint32_t *d = (uint32_t *)cv->base + (size_t)py * (size_t)cv->stride;
-            for (int px = x0; px < x1; px++)
-                d[px] = mix8888(d[px], rgb, a);
+            for (int px = x0; px < x1; px++) {
+                uint32_t dp = d[px];
+                uint32_t rb = (dp & 0x00FF00FFu) * inv + add_rb;
+                rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+                uint32_t g = ((dp >> 8) & 0xFFu) * inv + add_g;
+                g = ((g + (g >> 8)) >> 8) & 0xFFu;
+                d[px] = rb | (g << 8) | (dp & 0xFF000000u);
+            }
         }
         return;
     }
