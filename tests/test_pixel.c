@@ -130,6 +130,55 @@ int main(void)
         NT_CHECK(bad == 0);
     }
 
+    /* Mistura idempotente: repetir não muda nada; pixel redesenhado é misturado de novo. */
+    {
+        enum { IW = 9, IH = 5, CW = 16, CH = 8 };
+        static uint32_t ipx[IW * IH], ref[CW * CH], fbm[CW * CH];
+        static uint16_t mbuf[IW * IH];
+        const int fmts[4] = { NT_PF_565, NT_PF_5551, NT_PF_4444, NT_PF_8888 };
+        for (int fi = 0; fi < 4; fi++) {
+            uint32_t r = 777u;
+            for (int i = 0; i < IW * IH; i++) {
+                r = r * 1664525u + 1013904223u;
+                uint8_t a = (uint8_t)(r >> 24);
+                uint8_t *pp = (uint8_t *)&ipx[i];
+                pp[3] = a;
+                pp[0] = (uint8_t)nt_mul255(0xC0, a);
+                pp[1] = (uint8_t)nt_mul255(0x40, a);
+                pp[2] = (uint8_t)nt_mul255(0x90, a);
+            }
+            for (int i = 0; i < CW * CH; i++)
+                ref[i] = fbm[i] = 0x12345678u * (uint32_t)(i + 1);
+            nt_image_t im = { (uint8_t *)ipx, IW, IH };
+            nt_canvas_t cr = { ref, CW, CH, CW, fmts[fi] }, cm = { fbm, CW, CH, CW, fmts[fi] };
+            nt_marks_t mk = { mbuf, 3, 2, IW, IH };
+            memset(mbuf, 0, sizeof mbuf);
+
+            nt_canvas_blend(&cr, 3, 2, &im, 200);
+            int n1 = nt_canvas_blend_marked(&cm, 3, 2, &im, 200, &mk);
+            NT_CHECK(n1 > 0);
+            NT_CHECK(memcmp(ref, fbm, sizeof ref) == 0);
+            int n2 = nt_canvas_blend_marked(&cm, 3, 2, &im, 200, &mk);
+            NT_CHECK(n2 == 0);
+            NT_CHECK(memcmp(ref, fbm, sizeof ref) == 0);
+
+            /* O "jogo" redesenha a linha 4: só ela volta a receber o popup. */
+            uint32_t orig[CW * CH];
+            for (int i = 0; i < CW * CH; i++)
+                orig[i] = 0x12345678u * (uint32_t)(i + 1);
+            const size_t bpp = (size_t)nt_pixfmt_bpp(fmts[fi]);
+            const size_t row_bytes = (size_t)CW * bpp;
+            memcpy((uint8_t *)fbm + 4 * row_bytes, (uint8_t *)orig + 4 * row_bytes, row_bytes);
+            int n3 = nt_canvas_blend_marked(&cm, 3, 2, &im, 200, &mk);
+            NT_CHECK(n3 > 0 && n3 <= IW);
+            NT_CHECK(memcmp(ref, fbm, sizeof ref) == 0);
+        }
+        nt_marks_t bad_mk = { NULL, 0, 0, 1, 1 };
+        nt_image_t im = { (uint8_t *)ipx, IW, IH };
+        nt_canvas_t cm = { fbm, CW, CH, CW, NT_PF_8888 };
+        NT_CHECK(nt_canvas_blend_marked(&cm, 0, 0, &im, 256, &bad_mk) == -1);
+    }
+
     /* Entradas inválidas. */
     nt_canvas_t bad = { fb32, 6, 4, 8, 7 };
     NT_CHECK(nt_canvas_blend(&bad, 0, 0, &img, 256) == -1);
