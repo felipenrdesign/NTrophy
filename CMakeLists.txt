@@ -13,6 +13,13 @@ endif()
 
 set(NT_WARNINGS -Wall -Wextra)
 
+# Identificador do build (commit), mostrado no gerenciador para saber qual versão está no PSP.
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+                OUTPUT_VARIABLE NT_BUILD_ID OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT NT_BUILD_ID)
+    set(NT_BUILD_ID "local")
+endif()
+
 if(PSP)
     # ---------------------------------------------------------------- alvo psp
     # Toolchain do pspdev (psp-cmake). O pspdev.cmake define

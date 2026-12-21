@@ -18,6 +18,7 @@
  *    src/utility/psputility_sysparam.h:41,128; PSP_UTILITY_ACCEPT_CIRCLE /
  *    CROSS em src/utility/psputility.h:51-52
  *  - sceCtrlReadBufferPositive, PSP_CTRL_*: src/ctrl/pspctrl.h:53-77
+ *  - scePowerGetCpuClockFrequencyInt: src/power/psppower.h:189
  *  - sceRtcGetCurrentClockLocalTime / sceRtcGetTime_t: src/rtc/psprtc.h:63,237
  *  - Dispositivo: o EBOOT roda de onde foi aberto. "ms0:" se tiver a pasta
  *    PSP, senão "ef0:" (memória interna do PSP Go). Assim não precisa do
@@ -29,6 +30,7 @@
 #include <pspgu.h>
 #include <psprtc.h>
 #include <psputility.h>
+#include <psppower.h>
 #include <pspiofilemgr.h>
 #include <stdlib.h>
 #include <string.h>
@@ -315,10 +317,10 @@ static nt_ui_key_t read_key(int swap)
     sceCtrlPeekBufferPositive(&pad, 1);
     unsigned b = pad.Buttons, now = sceKernelGetSystemTimeLow();
     unsigned pressed = b & ~prev;
-    /* Repetição no direcional: 400 ms, depois a cada 80 ms. */
+    /* Repetição no direcional: 300 ms, depois a cada 60 ms. */
     unsigned dirs = PSP_CTRL_UP | PSP_CTRL_DOWN | PSP_CTRL_LEFT | PSP_CTRL_RIGHT;
     if (b & dirs & prev) {
-        if (now - held_since > 400000u && now - repeat_at > 80000u) {
+        if (now - held_since > 300000u && now - repeat_at > 60000u) {
             pressed |= b & dirs;
             repeat_at = now;
         }
@@ -474,7 +476,34 @@ int main(void)
             dirty = 1;
         }
         if (dirty) {
+            /* Versão, clock e o tempo do último desenho no canto da tela. */
+            static char id[64];
+            static uint32_t last_us;
+            char *p = id;
+            const char *v = "v" NT_VERSION_STRING " " NT_BUILD_ID " \xC2\xB7 ";
+            while (*v) *p++ = *v++;
+            int mhz = scePowerGetCpuClockFrequencyInt();
+            char num[12];
+            int k = 0;
+            unsigned u = mhz > 0 ? (unsigned)mhz : 0;
+            do { num[k++] = (char)('0' + u % 10); u /= 10; } while (u);
+            while (k) *p++ = num[--k];
+            v = " MHz \xC2\xB7 ";
+            while (*v) *p++ = *v++;
+            u = last_us / 100;   /* décimos de ms */
+            k = 0;
+            do { num[k++] = (char)('0' + u % 10); u /= 10; } while (u);
+            if (k == 1) num[k++] = '0';
+            while (k > 1) *p++ = num[--k];
+            *p++ = ',';
+            *p++ = num[0];
+            v = " ms";
+            while (*v) *p++ = *v++;
+            *p = '\0';
+            nt_ui_set_build_id(id);
+            uint32_t t0 = sceKernelGetSystemTimeLow();
             nt_ui_draw(&g_ui, &cv);
+            last_us = sceKernelGetSystemTimeLow() - t0;
             present();
             dirty = 0;
         } else {

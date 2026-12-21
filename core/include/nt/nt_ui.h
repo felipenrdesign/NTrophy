@@ -124,6 +124,9 @@ nt_ui_action_t nt_ui_key(nt_ui_t *ui, nt_ui_key_t key);
 /* Desenha a tela atual (480 x 272). */
 void nt_ui_draw(nt_ui_t *ui, const nt_canvas_t *cv);
 
+/* Texto curto da versão, mostrado no canto da barra de botões (NULL = nada). */
+void nt_ui_set_build_id(const char *id);
+
 /* Texto do RTC como "21/12/2026 14:30" (UTC do RTC do PSP). */
 void nt_ui_format_date(uint64_t rtc, char out[20]);
 
