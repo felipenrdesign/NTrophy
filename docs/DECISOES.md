@@ -45,3 +45,22 @@ Sem hook ainda, o plugin precisa de um sinal visível de que carregou. Ele grava
 ## D-006 · M0 aceito no hardware (M0)
 
 Em 21/12/2026, no PSP-3000 com ARK 5.2.2, o gerenciador abriu e saiu sem erro, e o plugin carregou em Midnight Club: L.A. Remix sem afetar o jogo (`docs/TESTE_M0.md`, "Resultados"). Isso confirma, nessa versão do ARK, o arquivo `ms0:/SEPLUGINS/PLUGINS.TXT` e o formato de linha `game, <caminho>, on`. O critério de aceitação do M0 está cumprido.
+
+## D-007 · Popup composto uma vez, misturado a cada frame (M1)
+
+O popup é composto numa imagem RGBA pré-multiplicada de 236×44 (41 KB) quando começa a aparecer, na thread do plugin. O hook só mistura essa imagem no framebuffer, com a opacidade e o deslocamento do momento: uma leitura e uma escrita por pixel, sem texto nem formas no caminho do frame. A alternativa (desenhar tudo a cada frame) faria várias passadas pela VRAM, que é lenta para ler. O contrato entre thread e hook está em `core/include/nt/nt_overlay.h`.
+
+## D-008 · Atlas de fonte versionado (M1)
+
+`core/src/nt_font_data.c` é gerado por `tools/gen_font` (stb_truetype) e vai para o git. Gerar durante o build exigiria um compilador de host dentro do build cruzado do PSP. O teste `font_data_up_to_date` regenera o arquivo e falha se ele divergir. Detalhes:
+
+- Fontes: Inter 4.1 (SIL OFL 1.1), SemiBold para a linha 1 e Regular para a linha 2. Os tamanhos da seção 7 são tamanhos de em, como `font-size` em CSS.
+- Alfa de 4 bits: 10,7 KB de bitmaps para as duas fontes, metade do que custaria com 8 bits, sem diferença visível em texto deste tamanho.
+- Cobertura: ASCII, Latin-1 e U+2026. Caractere fora disso vira "?". Sem kerning na v1.
+
+## D-009 · Regras do popup (M1)
+
+- **Tiers:** a especificação lista 0-5, 10 e 25+. Os valores intermediários ficam: até 9 bronze, 10 a 24 prata, 25 ou mais ouro.
+- **Fila cheia:** o sexto popup pendente é descartado e contado em `dropped`. O troféu continua gravado no journal; só o aviso visual se perde.
+- **Formatos de pixel:** layout de bits conferido em `refs/pspsdk/src/debug/scr_printf.c:41-74`. O alfa de destino nunca é alterado.
+- **Tempo:** contador de 32 bits em microssegundos, usando só diferenças, então a volta do contador (a cada 71 minutos) não quebra a animação. Os testes começam perto da volta de propósito.
