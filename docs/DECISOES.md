@@ -293,3 +293,16 @@ Pedido em 21/12/2026: o gerenciador deve achar os jogos pelos saves, sem abrir u
 - **Dispositivo:** `ms0:` se tiver a pasta `PSP`, senão `ef0:`. Em modo usuário, `sceKernelGetModel` não existe.
 - **Ainda não feito:** login com senha, envio, download de conjuntos e ícones e a lista de amigos dependem de HTTPS (M5 pelo PC, M6 no PSP). As telas de sincronização e amigos já existem e guardam usuário e chave.
 - **Plugin:** ainda não lê o `config.ini` (posição e idioma do popup). Isso entra junto com o teste do M3.
+
+## D-032 · Nomes dos jogos e velocidade do gerenciador (M4)
+
+Teste de 22/12/2026: os jogos apareceram só com o serial e a interface ficou lenta mesmo a 333 MHz. O usuário quer que fique rápida a 222 MHz.
+
+- **Nomes:** o gerenciador só lia `PARAM.SFO` de até 4 KB, mas o de um save tem cerca de 4,8 KB, porque `SAVEDATA_FILE_LIST` reserva 99 entradas de 32 bytes (PPSSPP `Core/Dialog/SavedataParam.cpp:52-53`). O limite passou para 16 KB (`NT_SFO_MAX_SIZE`).
+- **Velocidade:** o EBOOT redesenhava a tela inteira a cada vblank, pixel a pixel pelo caminho genérico. Mudanças:
+  - redesenha só quando uma tecla ou ação muda algo; parado, só espera o vblank;
+  - fundo desenhado uma vez e copiado;
+  - mistura em 8888 direto no framebuffer, dois canais por multiplicação;
+  - troféus vetoriais calculados uma vez por tamanho e guardados como máscara;
+  - `nt_ui` compilada com `-O2` no PSP.
+- **Medida no host** (`tests/ui/ui_bench.c`): de 1.192 µs para 108 µs por tela em média, ou seja, cerca de 11 vezes mais rápido. A conta para o PSP é uma estimativa; o tempo real precisa ser confirmado no hardware.

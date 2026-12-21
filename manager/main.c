@@ -461,12 +461,25 @@ int main(void)
         load_all();
     }
 
+    /*
+     * Só redesenha quando algo muda (tecla ou ação). Sem mudança, a tela
+     * continua no último buffer e o laço só espera o vblank e lê os botões.
+     */
+    int dirty = 1;
     while (!g_exit) {
         nt_ui_key_t k = read_key(circle_confirms);
-        if (k != NT_KEY_NONE && run_action(nt_ui_key(&g_ui, k)))
-            break;
-        nt_ui_draw(&g_ui, &cv);
-        present();
+        if (k != NT_KEY_NONE) {
+            if (run_action(nt_ui_key(&g_ui, k)))
+                break;
+            dirty = 1;
+        }
+        if (dirty) {
+            nt_ui_draw(&g_ui, &cv);
+            present();
+            dirty = 0;
+        } else {
+            sceDisplayWaitVblankStart();
+        }
     }
     sceGuTerm();
     sceKernelExitGame();

@@ -30,6 +30,8 @@ target_compile_options(nt_ui_sample PRIVATE ${NT_WARNINGS})
 nt_add_test(test_library)
 target_link_libraries(test_library PRIVATE nt_ui_sample)
 target_include_directories(test_library PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_executable(ui_bench ui/ui_bench.c)
+target_link_libraries(ui_bench PRIVATE nt_ui_sample)
 add_executable(ui_preview ui/ui_preview.c)
 target_link_libraries(ui_preview PRIVATE nt_ui_sample nt_stb)
 # cmake --build build-host --target update_ui_preview
