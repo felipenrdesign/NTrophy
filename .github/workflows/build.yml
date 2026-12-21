@@ -18,6 +18,9 @@ jobs:
         cc: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
+      # Só o stb é usado no host (gerador de fonte e PNGs); o ARK-4 tem ~100 MB.
+      - name: Submódulos
+        run: git submodule update --init --depth 1 third_party/stb
       - name: Configurar
         run: CC=${{ matrix.cc }} cmake -S . -B build-host -DNTROPHY_HOST=ON
       - name: Compilar
@@ -35,7 +38,7 @@ jobs:
           if command -v apk >/dev/null; then apk add --no-cache git cmake make; fi
           psp-gcc --version | head -n 1
           cmake --version | head -n 1
-      # Os submódulos ainda não são usados pelo build (entram a partir do M1).
+      # O build PSP ainda não usa submódulos (o SystemCtrl entra com o hook).
       - uses: actions/checkout@v4
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
