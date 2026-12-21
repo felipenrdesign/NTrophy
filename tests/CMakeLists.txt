@@ -24,6 +24,19 @@ nt_add_test(test_fuzz)
 nt_add_test(test_set)
 nt_add_test(test_ach_sim)
 nt_add_test(test_port)
+add_library(nt_ui_sample STATIC ui/ui_sample.c)
+target_link_libraries(nt_ui_sample PUBLIC nt_ui)
+target_compile_options(nt_ui_sample PRIVATE ${NT_WARNINGS})
+nt_add_test(test_library)
+target_link_libraries(test_library PRIVATE nt_ui_sample)
+target_include_directories(test_library PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_executable(ui_preview ui/ui_preview.c)
+target_link_libraries(ui_preview PRIVATE nt_ui_sample nt_stb)
+# cmake --build build-host --target update_ui_preview
+add_custom_target(update_ui_preview
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_SOURCE_DIR}/docs/gerenciador
+    COMMAND ui_preview ${PROJECT_SOURCE_DIR}/docs/gerenciador
+    DEPENDS ui_preview)
 target_link_libraries(test_port PRIVATE m)
 
 # Fuzzing guiado por cobertura (clang): cmake -DNTROPHY_FUZZ=ON

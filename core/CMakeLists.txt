@@ -49,12 +49,23 @@ add_library(nt_core STATIC
     src/nt_set.c
     src/nt_store.c
     src/nt_trophy.c
+    src/nt_sfo.c
+    src/nt_library.c
 )
 target_include_directories(nt_core PUBLIC include)
 target_compile_features(nt_core PUBLIC c_std_11)
 set_target_properties(nt_core PROPERTIES C_EXTENSIONS OFF)
 target_compile_options(nt_core PRIVATE ${NT_WARNINGS})
 target_link_libraries(nt_core PUBLIC nt_rcheevos)
+
+# Interface do gerenciador: fica fora do plugin (fontes maiores, mais código).
+add_library(nt_ui STATIC
+    src/nt_draw.c
+    src/nt_font_ui.c
+    src/nt_ui.c
+)
+target_link_libraries(nt_ui PUBLIC nt_core)
+target_compile_options(nt_ui PRIVATE ${NT_WARNINGS})
 
 # A mistura roda a cada quadro com popup: no PSP vale trocar tamanho por
 # velocidade só nesse arquivo (o resto fica com -Os).

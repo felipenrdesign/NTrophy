@@ -113,6 +113,7 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
             }
             copy_utf8(a.title, sizeof a.title, f[3]);
             copy_utf8(a.badge, sizeof a.badge, f[5]);
+            a.desc = f[4];
             a.memaddr = f[6];
             stats->achievements++;
             if (on_ach != 0)
