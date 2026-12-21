@@ -1,0 +1,24 @@
+# Plugin PRX de kernel. Equivale a BUILD_PRX=1 + USE_KERNEL_LIBS=1 do
+# pspsdk (psp/sdk/lib/build.mak, linhas 73-91), via add_prx_module do pspdev
+# (psp/share/AddPrxModule.cmake).
+add_prx_module(ntrophy main.c exports.exp)
+
+target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
+target_link_options(ntrophy PRIVATE -nostdlib)
+target_link_libraries(ntrophy PRIVATE
+    nt_core
+    pspdebug pspdisplay_driver pspctrl_driver pspmodinfo pspsdk pspkernel
+    gcc
+)
+
+# Orçamento: PRX com até 150 KB (ESPECIFICACAO.md, seção 2).
+add_custom_command(TARGET ntrophy POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -DFILE=$<TARGET_FILE:ntrophy>.prx -DMAX_BYTES=153600
+            -P ${PROJECT_SOURCE_DIR}/cmake/CheckSize.cmake
+    COMMENT "Verificando tamanho de ntrophy.prx")
+
+# Layout pronto para copiar para a raiz do Memory Stick.
+add_custom_command(TARGET ntrophy POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/out/seplugins
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:ntrophy>.prx
+            ${CMAKE_BINARY_DIR}/out/seplugins/ntrophy.prx)
