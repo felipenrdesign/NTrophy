@@ -66,6 +66,8 @@ jobs:
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build-psp --parallel
+      - name: Ferramentas do PC
+        run: mkdir -p build-psp/out/pc && cp tools/conversor.html tools/ntdump.py build-psp/out/pc/
       - name: Listar saída
         run: ls -lR build-psp/out
       - uses: actions/upload-artifact@v4

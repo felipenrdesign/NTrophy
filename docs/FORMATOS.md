@@ -65,3 +65,24 @@ Código: `core/src/nt_store.c`. Regras:
 Gravação: `TROPHY.TMP`, releitura e validação, `TROPHY.BIN` → `TROPHY.BAK`, `TROPHY.TMP` → `TROPHY.BIN`. Depois, `journal.bin` → `journal.old`.
 
 Leitura: `TROPHY.BIN`; se inválido, `TROPHY.TMP`; se inválido, `TROPHY.BAK` mais `journal.old`; se também inválido, só `journal.old`. Em todos os casos o `journal.bin` é incorporado em seguida. O teste `test_store` derruba a energia em cada operação de arquivo da incorporação e confere que nenhum troféu se perde.
+
+## .set e index.dat (versão 1)
+
+Texto UTF-8, uma linha por item, campos separados por TAB, fim de linha LF ou CRLF. Linhas vazias e começando com `#` são ignoradas. Código: `core/src/nt_set.c`. Gerados por `tools/ra_json_to_set.py` ou `tools/conversor.html` a partir da API do RA.
+
+`sets/<game_id>.set`:
+
+```text
+V  1
+G  <game_id>  <título do jogo>  <hash_ra ou ->  <versão do conjunto>
+A  <ach_id>  <pontos>  <título>  <descrição>  <badge>  <mem_addr do rcheevos>
+```
+
+`index.dat`:
+
+```text
+V  1
+I  <serial>  <game_id>  <arquivo .set>
+```
+
+O serial é comparado sem hífen e sem diferenciar maiúsculas (`ULUS-10160` = `ULUS10160`). O nome do arquivo não pode ter `/`, `\`, `:` nem `..`. Linhas mal formadas são ignoradas e contadas; uma linha `V` com versão desconhecida recusa o arquivo.

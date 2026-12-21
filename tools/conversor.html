@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>NTrophy: conversor do RetroAchievements</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2em auto; padding: 0 1em; color: #222; }
+  h1 { font-size: 1.4em; }
+  label { display: block; margin-top: 1em; font-weight: 600; }
+  input[type=text] { width: 14em; padding: .3em; font-size: 1em; }
+  textarea { width: 100%; height: 10em; font-family: monospace; }
+  button { margin-top: 1em; padding: .5em 1.2em; font-size: 1em; }
+  #status { margin-top: 1em; white-space: pre-wrap; }
+  .ok { color: #176b2c; } .erro { color: #a11; }
+  a.dl { display: inline-block; margin: .5em 1em 0 0; }
+  code { background: #eee; padding: 0 .2em; }
+</style>
+</head>
+<body>
+<h1>NTrophy: conversor do RetroAchievements</h1>
+<p>Transforma a resposta da API do RetroAchievements nos arquivos <code>.set</code> e <code>index.dat</code> que o plugin lê. Tudo roda no seu navegador; nada é enviado para lugar nenhum. Passo a passo em <code>docs/TESTE_M3.md</code>.</p>
+
+<label>1. Arquivo salvo da API (API_GetGameExtended), ou cole o texto abaixo</label>
+<input type="file" id="file" accept=".json,.txt,application/json">
+<textarea id="json" placeholder='{"ID": 1234, "Title": "...", "Achievements": {...}}'></textarea>
+
+<label>2. Serial do jogo (aparece no ntrophy.log como "rc: jogo ...")</label>
+<input type="text" id="serial" placeholder="ULUS10160">
+
+<label>3. index.dat atual (opcional, para manter outros jogos)</label>
+<input type="file" id="index" accept=".dat,.txt">
+
+<button id="go">Converter</button>
+<div id="status"></div>
+<div id="links"></div>
+
+<script>
+// Mesma lógica de tools/ra_json_to_set.py (testada em tests/test_tools.py).
+const CORE_FLAGS = 3;
+const clean = t => (t == null ? "" : String(t)).replace(/[\t\r\n]+/g, " ").replace(/[\x00-\x1f]/g, "").trim();
+const normSerial = s => s.replace(/[-\s]/g, "").toUpperCase();
+
+function convert(data) {
+  const gameId = parseInt(data.ID || data.GameID || 0, 10);
+  if (!(gameId > 0)) throw new Error("o JSON não tem o ID do jogo");
+  const consoleId = parseInt(data.ConsoleID || 0, 10);
+  if (consoleId && consoleId !== 41) throw new Error("jogo do console " + consoleId + ", não do PSP (41)");
+  let achs = data.Achievements || {};
+  if (!Array.isArray(achs)) achs = Object.values(achs);
+  const rows = [];
+  for (const a of achs) {
+    const flags = parseInt(a.Flags || CORE_FLAGS, 10);
+    const memaddr = clean(a.MemAddr);
+    if (flags !== CORE_FLAGS || !memaddr) continue;
+    rows.push([parseInt(a.DisplayOrder || 0, 10), parseInt(a.ID, 10), parseInt(a.Points || 0, 10),
+               clean(a.Title), clean(a.Description), clean(a.BadgeName) || "00000", memaddr]);
+  }
+  if (!rows.length) throw new Error("nenhuma conquista oficial com MemAddr no JSON");
+  rows.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const lines = ["V\t1", ["G", gameId, clean(data.Title) || ("Jogo " + gameId), "-", "1"].join("\t")];
+  for (const r of rows) lines.push(["A", r[1], r[2], r[3], r[4], r[5], r[6]].join("\t"));
+  return { gameId, text: lines.join("\n") + "\n", count: rows.length };
+}
+
+function updateIndex(old, serial, gameId, setFile) {
+  const out = [];
+  for (const line of old.split(/\r?\n/)) {
+    const p = line.split("\t");
+    if (p[0] === "I" && p.length >= 2 && normSerial(p[1]) === serial) continue;
+    if (line.trim() && line !== "V\t1") out.push(line);
+  }
+  return ["V\t1", ...out, ["I", serial, gameId, setFile].join("\t")].join("\n") + "\n";
+}
+
+const readText = f => new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = err; r.readAsText(f); });
+
+function link(name, text) {
+  const a = document.createElement("a");
+  a.className = "dl";
+  a.download = name;
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+  a.textContent = "Baixar " + name;
+  return a;
+}
+
+document.getElementById("go").onclick = async () => {
+  const st = document.getElementById("status"), links = document.getElementById("links");
+  links.innerHTML = ""; st.className = ""; st.textContent = "";
+  try {
+    const f = document.getElementById("file").files[0];
+    const raw = f ? await readText(f) : document.getElementById("json").value;
+    if (!raw.trim()) throw new Error("escolha o arquivo da API ou cole o JSON");
+    const serial = normSerial(document.getElementById("serial").value);
+    if (!/^[A-Z0-9]{4,12}$/.test(serial)) throw new Error("serial inválido (exemplo: ULUS10160)");
+    const r = convert(JSON.parse(raw));
+    const idxFile = document.getElementById("index").files[0];
+    const idx = updateIndex(idxFile ? await readText(idxFile) : "", serial, r.gameId, r.gameId + ".set");
+    links.appendChild(link(r.gameId + ".set", r.text));
+    links.appendChild(link("index.dat", idx));
+    st.className = "ok";
+    st.textContent = r.count + " conquistas do jogo " + r.gameId + ".\n" +
+      "Copie " + r.gameId + ".set para PSP/COMMON/NTROPHY/sets/ e index.dat para PSP/COMMON/NTROPHY/.";
+  } catch (e) {
+    st.className = "erro";
+    st.textContent = "Erro: " + e.message;
+  }
+};
+</script>
+</body>
+</html>
