@@ -1,0 +1,43 @@
+# Decisões
+
+Cada decisão com data, marco e motivo. A mais recente fica no fim.
+
+## D-001 · Versões fixadas dos submódulos (M0)
+
+| Submódulo | Versão | Commit |
+| --- | --- | --- |
+| `third_party/rcheevos` | v12.5.0 | `1433173` |
+| `third_party/mbedtls` | v3.6.8 | `82e6999` |
+| `third_party/stb` | master | `2186693` |
+| `third_party/ark4` | master | `7c03c37` |
+
+- **mbedTLS 3.6 LTS em vez de 4.x:** a 4.x move a criptografia para o TF-PSA-Crypto e muda a API para PSA, o que aumenta o código e a memória. A 3.6 tem suporte de longo prazo e cobre TLS 1.2 com ECDHE e AES-GCM, que é o que a seção 11 pede.
+- **ARK-4 como submódulo inteiro:** são cerca de 100 MB, mas os headers do SystemCtrl (`common/include/systemctrl.h`) e os stubs (`libs/SystemCtrlForKernel`) ficam juntos e na mesma versão. O CI ainda não baixa submódulos; isso muda quando o M1 usar o SystemCtrl.
+- **Licença:** o plugin vai linkar os stubs do SystemCtrl do ARK-4 (GPLv3) a partir do M1. A licença do projeto continua em aberto (seção 12).
+
+## D-002 · Console PSP no rcheevos (M0)
+
+Confirmado: `RC_CONSOLE_PSP = 41` em `third_party/rcheevos/include/rc_consoles.h:56`. A tabela de regiões fica em `src/rcheevos/consoleinfo.c:826-831`:
+
+| Endereço RA | Endereço real | Região |
+| --- | --- | --- |
+| `0x00000000`-`0x007FFFFF` | `0x08000000` | Kernel RAM |
+| `0x00800000`-`0x01FFFFFF` | `0x08800000` | System RAM |
+| `0x02000000`-`0x03FFFFFF` | `0x0A000000` | Extended RAM |
+
+A validação com um jogo real fica para o M3.
+
+## D-003 · Build PSP com CMake do pspdev (M0)
+
+- O plugin usa `add_prx_module` (`psp/share/AddPrxModule.cmake` do pspdev) com `-nostdlib` e as bibliotecas de `USE_KERNEL_LIBS=1` do `build.mak` (linhas 90-91). Assim ele importa `ThreadManForKernel` e `IoFileMgrForKernel`, não as versões de usuário.
+- O `pspdev.cmake` define `_PSP_FW_VERSION=600`. O CMake do projeto remove essa definição e usa 661.
+- Flags `-Os -G0 -fno-pic -fshort-wchar -mno-check-zero-division`, as mesmas dos módulos do ARK-4 (`extras/modules/deadef/Makefile`).
+- O build falha se `ntrophy.prx` passar de 150 KB (`cmake/CheckSize.cmake`).
+
+## D-004 · Build local sem Docker (M0)
+
+O ambiente de desenvolvimento usado no M0 não tem Docker funcional, e o pacote binário do pspdev exige glibc 2.38. Por isso o build PSP do M0 foi verificado no GitHub Actions (job `psp`, imagem `pspdev/pspdev:latest`). O build de host roda localmente; os sanitizers rodam no CI, porque o ambiente local não tem as bibliotecas de runtime do ASan.
+
+## D-005 · Prova de carga do plugin no M0
+
+Sem hook ainda, o plugin precisa de um sinal visível de que carregou. Ele grava uma linha em `PSP/COMMON/NTROPHY/ntrophy.log` dois segundos depois de iniciar, em `ms0:` (ou `ef0:` no PSP Go, com o outro como alternativa). É uma escrita por início de jogo, fora de qualquer caminho de frame. A rotação de 64 KB entra junto com o log definitivo.
