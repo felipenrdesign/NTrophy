@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define NT_POPUP_W      236
+#define NT_POPUP_W      256
 #define NT_POPUP_H      44
 #define NT_POPUP_BYTES  (NT_POPUP_W * NT_POPUP_H * 4)
 #define NT_ICON_SIZE    36
@@ -38,15 +38,22 @@ typedef enum {
 } nt_lang_t;
 
 typedef enum {
-    NT_POPUP_TROPHY   = 0,   /* título da conquista, "Troféu desbloqueado · N pts" */
-    NT_POPUP_PLATINUM = 1    /* "Platina conquistada", nome do jogo */
+    NT_POPUP_TROPHY   = 0,   /* "Troféu Conquistado!", nome da conquista */
+    NT_POPUP_PLATINUM = 1    /* "Troféu Conquistado!", nome do jogo, troféu de platina */
 } nt_popup_kind_t;
+
+/* Lado do popup encostado na borda da tela: ali não há contorno. */
+typedef enum {
+    NT_EDGE_NONE  = 0,
+    NT_EDGE_LEFT  = 1,
+    NT_EDGE_RIGHT = 2
+} nt_popup_edge_t;
 
 typedef struct {
     uint8_t  kind;                 /* nt_popup_kind_t */
     uint8_t  tier;                 /* nt_tier_t */
     uint8_t  lang;                 /* nt_lang_t */
-    uint16_t points;
+    uint16_t points;               /* guardado para o gerenciador; o popup não mostra */
     char     title[NT_TITLE_MAX];  /* conquista (troféu) ou jogo (platina), UTF-8 */
     char     badge[NT_BADGE_MAX];  /* nome do ícone em icons/<badge>.raw; vazio = sem ícone */
 } nt_popup_content_t;
@@ -60,9 +67,10 @@ uint32_t nt_tier_color(nt_tier_t tier);
 /*
  * Compõe o popup em dst (deve ter NT_POPUP_W x NT_POPUP_H).
  * icon: RGBA8888 não pré-multiplicado, NT_ICON_SIZE x NT_ICON_SIZE, ou NULL
- * para o ícone padrão (troféu do tier sobre fundo neutro).
+ * para o ícone padrão (troféu escuro sobre degradê claro, igual para todos
+ * os tiers). edge: nt_popup_edge_t.
  */
-void nt_popup_compose(nt_image_t *dst, const nt_popup_content_t *c, const uint8_t *icon);
+void nt_popup_compose(nt_image_t *dst, const nt_popup_content_t *c, const uint8_t *icon, int edge);
 
 #ifdef __cplusplus
 }
