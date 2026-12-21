@@ -15,7 +15,9 @@ Referências (third_party/rcheevos, v12.5.0):
 Só stdlib (urllib), para rodar sem instalar nada.
 """
 import hashlib
+import ipaddress
 import json
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -25,6 +27,32 @@ HOST = "https://retroachievements.org"
 IMAGE_HOST = "https://media.retroachievements.org"
 VERSION = "0.0.1"
 USER_AGENT = f"NTrophy/{VERSION} (PSP; pc_sync; rcheevos/12.5.0)"
+
+
+MAX_JSON = 8 * 1024 * 1024     # resposta de conjunto grande passa de 1 MB, mas não de 8
+MAX_IMAGE = 1 * 1024 * 1024     # badge de 64x64 tem poucos KB
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Não segue redirecionamentos: o token e a senha só vão para o host configurado."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _is_loopback(url):
+    host = urllib.parse.urlsplit(url).hostname or ""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def _read_limited(resp, limit):
+    data = resp.read(limit + 1)
+    if len(data) > limit:
+        raise NetError("resposta grande demais")
+    return data
 
 
 class RAError(Exception):
@@ -41,9 +69,17 @@ class NetError(Exception):
 
 class RAClient:
     def __init__(self, host=HOST, image_host=IMAGE_HOST, timeout=30, retries=3, sleep=time.sleep):
+        for url in (host, image_host):
+            # Só HTTPS. HTTP apenas para 127.0.0.1 (servidor falso dos testes).
+            if not url.startswith("https://") and not _is_loopback(url):
+                raise ValueError(f"o NTrophy só conversa com o RA por HTTPS: {url}")
         self.host, self.image_host = host.rstrip("/"), image_host.rstrip("/")
         self.timeout, self.retries, self.sleep = timeout, retries, sleep
         self.user, self.token = "", ""
+        # TLS 1.2 ou mais novo, com verificação do certificado e do nome do host.
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx), _NoRedirect())
 
     # ------------------------------------------------------------ transporte
 
@@ -55,11 +91,13 @@ class RAClient:
         last = None
         for attempt in range(self.retries):
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    body = r.read()
+                with self.opener.open(req, timeout=self.timeout) as r:
+                    body = _read_limited(r, MAX_JSON)
                 break
             except urllib.error.HTTPError as e:
-                body = e.read()
+                if 300 <= e.code < 400:
+                    raise NetError(f"o servidor tentou redirecionar ({e.code}); nada foi enviado")
+                body = _read_limited(e, MAX_JSON)
                 if e.code < 500 and body:   # 4xx com JSON: erro do servidor, não de rede
                     break
                 last = e
@@ -80,8 +118,8 @@ class RAClient:
     def get_bytes(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return r.read()
+            with self.opener.open(req, timeout=self.timeout) as r:
+                return _read_limited(r, MAX_IMAGE)
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise NetError(str(e))
 

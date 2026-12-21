@@ -71,7 +71,7 @@ class CsoImage:
         self.f.seek(start)
         data = self.f.read(end - start)
         if not (a & 0x80000000):
-            data = zlib.decompressobj(-15).decompress(data)
+            data = zlib.decompressobj(-15).decompress(data, self.block)   # no máximo um bloco
         data = data[:self.block]
         self.cache = (n, data)
         return data

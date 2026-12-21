@@ -29,6 +29,14 @@ def clean(text):
     return text.strip()
 
 
+def safe_badge(name):
+    """Badge vira nome de arquivo (icons/<badge>.raw): só [A-Za-z0-9_-], até 15 caracteres."""
+    name = clean(name)
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,15}", name):
+        return name
+    return "00000"
+
+
 def normalize_serial(serial):
     return re.sub(r"[-\s]", "", serial).upper()
 
@@ -53,7 +61,7 @@ def convert(data):
             continue
         rows.append((int(a.get("DisplayOrder") or 0), int(a["ID"]), int(a.get("Points") or 0),
                      clean(a.get("Title")), clean(a.get("Description")),
-                     clean(a.get("BadgeName")) or "00000", memaddr))
+                     safe_badge(a.get("BadgeName")), memaddr))
     if not rows:
         raise ValueError("nenhuma conquista oficial com MemAddr no JSON")
     rows.sort()

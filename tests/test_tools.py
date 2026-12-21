@@ -42,6 +42,13 @@ class ConvertTest(unittest.TestCase):
         for line in lines:
             self.assertEqual(len(line.split("\t")), {"V": 2, "G": 5, "A": 7}[line[0]])
 
+    def test_badge_path(self):
+        data = json.loads(json.dumps(SAMPLE))
+        data["Achievements"]["10"]["BadgeName"] = "../../SEPLUGINS/x"
+        _, text, _ = conv.convert(data)
+        self.assertIn("\t00000\t0xH000100=5", text)
+        self.assertNotIn("..", text)
+
     def test_wrong_console(self):
         with self.assertRaises(ValueError):
             conv.convert(dict(SAMPLE, ConsoleID=7))

@@ -53,7 +53,7 @@ function convert(data) {
     const memaddr = clean(a.MemAddr);
     if (flags !== CORE_FLAGS || !memaddr) continue;
     rows.push([parseInt(a.DisplayOrder || 0, 10), parseInt(a.ID, 10), parseInt(a.Points || 0, 10),
-               clean(a.Title), clean(a.Description), clean(a.BadgeName) || "00000", memaddr]);
+               clean(a.Title), clean(a.Description), /^[A-Za-z0-9_-]{1,15}$/.test(clean(a.BadgeName)) ? clean(a.BadgeName) : "00000", memaddr]);
   }
   if (!rows.length) throw new Error("nenhuma conquista oficial com MemAddr no JSON");
   rows.sort((x, y) => x[0] - y[0] || x[1] - y[1]);

@@ -44,11 +44,13 @@ def decode(data):
             break
     if w is None or depth != 8 or interlace != 0 or ctype not in (0, 2, 3, 4, 6):
         raise PngError("PNG não suportado")
-    if w * h > 4096 * 4096:
-        raise PngError("PNG grande demais")
+    if w == 0 or h == 0 or w > 512 or h > 512:   # badges do RA têm 64x64
+        raise PngError("PNG com tamanho fora do esperado")
     bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
-    raw = zlib.decompress(idat)
     stride = w * bpp
+    # Descompressão limitada ao tamanho que a imagem pode ter (evita "bomba" de zlib).
+    d = zlib.decompressobj()
+    raw = d.decompress(idat, h * (stride + 1))
     if len(raw) < h * (stride + 1):
         raise PngError("PNG truncado")
     out = bytearray(w * h * 4)
