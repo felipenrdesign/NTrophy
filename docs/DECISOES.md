@@ -161,3 +161,12 @@ O modo 4 (agora o inicial) intercepta `sceGeDrawSync` e `sceGeListSync` do jogo 
 - senão, o popup vai no buffer em tela (buffer único, como no Midnight Club, que provavelmente desenha fora da tela e copia).
 
 A proteção contra misturar duas vezes no mesmo buffer (pixels de controle, D-019) continua valendo. O desenho roda na thread do jogo; o custo por quadro continua o mesmo, mas sem reparos. Se o modo 4 funcionar nos dois jogos, ele vira o único modo, e a otimização do custo vem depois.
+
+## D-021 · Modo 4 sem desenho e modo automático (M1)
+
+Log de 21/12/2026 com o modo 4:
+
+- **Midnight Club:** o hook de fim do GE disparou de 91 a 443 vezes por popup, todas pelo caminho do buffer em tela, mas nenhum quadro foi desenhado. Causa: o hook roda dentro da chamada do jogo, com o registrador k1 de usuário. Com isso, `sceDisplayGetFrameBuf` recusou os ponteiros da pilha do kernel e o desenho nunca começou. Correção: `pspSdkSetK1(0)` durante o desenho, restaurado depois, como o ARK-4 faz nos hooks dele.
+- **GTA VCS:** 0 disparos (`0/0`). O jogo não espera o GE por `sceGeDrawSync` nem por `sceGeListSync` com espera. Para ele, o modo 3 (vblank) já era estável.
+
+Novo modo inicial, **5 (auto)**: a thread de vblank conta as trocas de buffer a cada 500 ms. Com 5 ou mais, o jogo troca de buffer a cada quadro e o desenho é no vblank (GTA VCS). Com menos, é buffer único e o desenho é no fim do GE (Midnight Club). O título do popup mostra "Modo 5v" ou "Modo 5g", e o log registra qual caminho foi usado.
