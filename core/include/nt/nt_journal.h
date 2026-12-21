@@ -27,12 +27,14 @@ extern "C" {
 
 enum {
     NT_JE_SESSION = 1,
-    NT_JE_TROPHY  = 2
+    NT_JE_TROPHY  = 2,
+    NT_JE_GAME    = 3    /* jogo identificado pelo hash: o gerenciador põe no index.dat */
 };
 
 #define NT_JE_SESSION_PAYLOAD 28u
 #define NT_JE_TROPHY_PAYLOAD  32u
-#define NT_JE_MAX_SIZE        (NT_JOURNAL_HEAD + NT_JE_TROPHY_PAYLOAD + NT_JOURNAL_CRC)
+#define NT_JE_GAME_PAYLOAD    52u   /* serial[16], hash[32] (hex sem terminador), game_id u32 */
+#define NT_JE_MAX_SIZE        (NT_JOURNAL_HEAD + NT_JE_GAME_PAYLOAD + NT_JOURNAL_CRC)
 
 /* Bits de flags da sessão. */
 enum {
@@ -54,6 +56,15 @@ typedef struct {
     uint64_t mono_us;    /* tempo monotônico no desbloqueio */
 } nt_je_trophy_t;
 
+/* Jogo identificado pelo plugin via hash do RA. */
+typedef struct {
+    char serial[16];     /* terminado em 0 */
+    char hash[33];       /* 32 dígitos hex minúsculos + 0 */
+    uint32_t game_id;
+} nt_je_game_t;
+
+size_t nt_journal_encode_game(const nt_je_game_t *g, uint8_t *out, size_t out_size);
+
 /* Codifica uma entrada em out. Retornam os bytes escritos, ou 0 se não couber. */
 size_t nt_journal_encode_session(const nt_je_session_t *s, uint8_t *out, size_t out_size);
 size_t nt_journal_encode_trophy(const nt_je_trophy_t *t, uint8_t *out, size_t out_size);
@@ -63,11 +74,13 @@ typedef struct {
     void (*on_session)(void *user, const nt_je_session_t *s);
     void (*on_trophy)(void *user, const nt_je_trophy_t *t);
     void *user;
+    void (*on_game)(void *user, const nt_je_game_t *g);   /* opcional; último para inicializadores antigos */
 } nt_journal_visitor_t;
 
 typedef struct {
     uint32_t sessions;
     uint32_t trophies;
+    uint32_t games;
     uint32_t skipped_bytes;   /* bytes ignorados por estarem corrompidos ou truncados */
     uint32_t bad_entries;     /* marcadores encontrados com entrada inválida */
     uint32_t unknown;         /* entradas válidas de versão ou tipo desconhecidos */

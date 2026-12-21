@@ -17,6 +17,11 @@ Precisa só do Python 3.8 ou mais novo (https://www.python.org). Não instala na
    ```text
    python pc_sync E:\ sincronizar --enviar
    ```
-6. `python pc_sync E:\ status` mostra quantos troféus estão pendentes.
+6. Para já ter o texto de **todos** os conjuntos de PSP no cartão (sem ícones), rode uma vez:
+   ```text
+   python pc_sync E:\ catalogo
+   ```
+   Leva alguns minutos (uma requisição por segundo, para não sobrecarregar o RA) e pode ser interrompido; rodando de novo, continua de onde parou. Depois disso o plugin reconhece qualquer jogo de UMD, ISO ou CSO sozinho, sem rodar `jogos`. Os ícones chegam quando você rodar `sincronizar`.
+7. `python pc_sync E:\ status` mostra quantos troféus estão pendentes.
 
 Troféus feitos com cheat e a Platina (que é só do NTrophy) nunca são enviados.

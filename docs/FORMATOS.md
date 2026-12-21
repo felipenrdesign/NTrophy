@@ -86,3 +86,16 @@ I  <serial>  <game_id>  <arquivo .set>
 ```
 
 O serial é comparado sem hífen e sem diferenciar maiúsculas (`ULUS-10160` = `ULUS10160`). O nome do arquivo não pode ter `/`, `\`, `:` nem `..`. Linhas mal formadas são ignoradas e contadas; uma linha `V` com versão desconhecida recusa o arquivo.
+
+## hashes.dat e entrada "jogo" do journal
+
+`PSP/COMMON/NTROPHY/hashes.dat`, gerado por `pc_sync catalogo` a partir do `hashlibrary` do RA:
+
+```text
+V  1
+H  <md5 do RA, 32 hex minúsculos>  <game_id>
+```
+
+O plugin lê em blocos de 1 KB (`nt_hashlist_lookup`), sem carregar o arquivo inteiro.
+
+Journal, tipo 3 (jogo identificado), payload de 52 bytes: serial (16 bytes, terminado em 0), hash (32 caracteres hex, sem terminador), game_id u32. A incorporação de troféus ignora; o gerenciador e o `pc_sync` acrescentam o serial ao `index.dat`. Leitores antigos pulam a entrada pelo tipo desconhecido.

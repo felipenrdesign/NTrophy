@@ -11,6 +11,8 @@ Referências (third_party/rcheevos, v12.5.0):
   - unlocks (u, t, g, h): src/rapi/rc_api_user.c:224-250; UserUnlocks[]
   - códigos de erro: invalid_credentials, expired_token, access_denied, not_found
     (src/rapi/rc_api_common.c:305-335)
+  - hashlibrary (c = console): src/rapi/rc_api_info.c; MD5List {hash: id do jogo}
+  - systemgames (s = console): src/rapi/rc_api_info.c; Response[] com ID, Title, NumAchievements
   - ícones: https://media.retroachievements.org/Badge/<badge>.png (rc_api_common.c:13, 1587-1590)
 Só stdlib (urllib), para rodar sem instalar nada.
 """
@@ -143,6 +145,13 @@ class RAClient:
         if ra_hash:
             p["m"] = ra_hash
         return self._post(p)["PatchData"]
+
+    def hash_library(self, console=41):
+        md5 = self._post({"r": "hashlibrary", "c": console}).get("MD5List") or {}
+        return {str(h).lower(): int(g) for h, g in md5.items() if int(g) > 0}
+
+    def system_games(self, console=41):
+        return self._post({"r": "systemgames", "s": console}).get("Response") or []
 
     def unlocks(self, game_id):
         obj = self._post({"r": "unlocks", "u": self.user, "t": self.token, "g": game_id, "h": 0})

@@ -348,3 +348,12 @@ Pedido em 22/12/2026: o processo mais seguro possível, sem dados vulneráveis.
 **Fica para o M6, no PSP:** o gerenciador vai precisar de um token próprio para sincronizar pelo Wi-Fi. A proposta é cifrá-lo (AES-GCM do mbedTLS) com uma chave derivada do OpenPSID do console (`sceOpenPSIDGetOpenPSID`, pspsdk `src/openpsid/pspopenpsid.h:24`), para que o arquivo copiado para outro PSP ou PC não sirva. A Web API Key, hoje em texto no `PROFILE.BIN`, entra na mesma cifra. Cada aparelho (PC e PSP) faz o próprio login.
 
 **Limites que não dá para eliminar:** um PSP com CFW não tem área protegida: quem tiver o console desbloqueado nas mãos consegue extrair o que estiver nele. A defesa real para isso é trocar a senha do RA, que invalida o token.
+
+## D-036 · Catálogo de conjuntos só com texto (M5)
+
+Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e deixar os ícones para a sincronização.
+
+- Os dados continuam **fora do pacote**: `pc_sync catalogo` baixa no cartão do próprio usuário (seção 12). O pacote do plugin não muda de tamanho.
+- O comando baixa o `hashlibrary` (hash → jogo, gravado em `hashes.dat`) e a lista `systemgames`, e depois o `patch` de cada jogo com conquistas, **uma requisição por segundo**, para não sobrecarregar o RA. Pode ser interrompido e retomado; `--atualizar` baixa de novo.
+- Para o catálogo servir sem rodar `jogos`, o plugin agora identifica o jogo sozinho quando o serial não está no `index.dat`: calcula o hash do RA lendo `disc0:/PSP_GAME/PARAM.SFO` e `SYSDIR/EBOOT.BIN` (até 64 MB, em blocos de 64 KB com pausa de 1 ms, como na seção 6 da especificação) e procura no `hashes.dat`. O log mostra o tempo do cálculo. Achando, grava uma entrada "jogo" no journal, e o gerenciador ou o `pc_sync` põem o serial no `index.dat`, para não calcular de novo.
+- Jogos PSN (EBOOT.PBP) não montam `disc0:`; para eles continua valendo o `pc_sync jogos`.
