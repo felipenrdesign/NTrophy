@@ -12,7 +12,7 @@
 #define NT_LOG_MAX_BYTES (64 * 1024)
 
 typedef struct {
-    char buf[400];
+    char buf[256];
     int len;
 } nt_line_t;
 
