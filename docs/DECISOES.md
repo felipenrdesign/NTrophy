@@ -133,3 +133,20 @@ Mudanças no modo 3 (vblank):
 
 - Redesenha a cada vblank quando o jogo redesenha o buffer, inclusive em jogos de buffer único. Para não misturar o popup duas vezes no mesmo buffer, guarda 4 pixels de controle por buffer depois de desenhar e só redesenha se eles mudaram.
 - O cache é tratado com 2 chamadas `sceKernelDcacheWritebackInvalidateAll` por quadro, em vez de 88 chamadas por linha.
+
+## D-019 · Crash ao fechar o Midnight Club e popup piscando (M1)
+
+Log de 21/12/2026, com o modo 3:
+
+- **GTA VCS:** 3 buffers que se alternam. Popup estável.
+- **Midnight Club:** buffer único em 0x04000000, com troca de buffer quase nunca chamada. O jogo escreve na tela depois do vblank e apaga parte do popup, que pisca.
+- **Crash:** a sessão do Midnight Club termina com um popup enfileirado e sem a linha de estatística. Ou seja, o jogo foi fechado com o popup na tela, e o plugin continuou desenhando enquanto o sistema encerrava o vídeo. No GTA, o último popup já tinha terminado antes de fechar.
+- **Custo:** cerca de 2 ms por quadro.
+
+Mudanças:
+
+- Hook de `sceKernelExitGame` (LoadExecForUser 0x05572A5F): liga `g_stopping`, espera até 100 ms a thread de vblank sair do framebuffer e só então segue com o fechamento. As duas threads do plugin terminam.
+- Endereços de framebuffer aceitos: VRAM ou RAM de usuário (a partir de 0x08800000). A RAM do kernel não é mais aceita.
+- Reparo no meio do quadro: depois do vblank, a thread confere a cada 1 ms os pixels de controle. Se o jogo apagou o popup e o GE parou, redesenha. O log mostra quantos reparos houve.
+- `nt_pixel.c` compilado com `-O2` no PSP, para reduzir o custo da mistura.
+- Limite conhecido: se o jogo for fechado sem chamar `sceKernelExitGame` (encerramento forçado pelo sistema), o hook não pega. Se o crash voltar, o próximo passo é detectar o encerramento por evento de sistema.
