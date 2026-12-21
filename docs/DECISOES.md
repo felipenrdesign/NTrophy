@@ -84,3 +84,16 @@ A fonte do sistema do PSP (FOT-NewRodin) é proprietária. A M PLUS 1p (SIL OFL 
 ## D-012 · Interface do gerenciador no estilo do PS3 (M4)
 
 Pedido em 21/12/2026: a consulta de troféus no gerenciador segue o gerenciador de troféus do PS3 (lista de jogos com progresso; dentro do jogo, lista de troféus com ícone, nome, descrição, tier e data). Registrado na seção 10 da especificação para o M4, com arte própria.
+
+## D-013 · Hook de vídeo no plugin (M1)
+
+- `sceDisplaySetFrameBuf` (NID 0x289D82FE, `sceDisplay_Service`) é achada com `sctrlHENFindFunction` e trocada na tabela de syscalls com `sctrlHENPatchSyscall`, como o ARK-4 faz em `core/compat/vita/filesystem.c:146`. O hook pega só as chamadas do jogo (modo usuário).
+- O desenho usa o espelho sem cache do framebuffer (endereço com o bit 0x40000000). Assim o display vê a escrita sem writeback de cache. Só são aceitos framebuffers inteiros na VRAM ou na RAM principal, com stride entre 480 e 1024.
+- O módulo usa o atributo 0x1007 (kernel e sem descarregamento), como o `bsod` do ARK-4, porque a tabela de syscalls aponta para o código dele.
+- O plugin não inclui `systemctrl.h`: a linha 163 declara `sceKernelQuerySystemCall` com tipo diferente do pspsdk atual. As duas funções usadas são declaradas em `plugin/hook.c`, copiadas das linhas 400 e 499 do header. Os stubs vêm de `libs/SystemCtrlForKernel/SystemCtrlForKernel.S`, compilados só para essas funções (`plugin/stubs/`).
+- Memória: imagem do popup de 45 KB e estado da fila de 6 KB, estáticos no BSS do PRX. O arquivo `ntrophy.prx` tem 30 KB.
+- Risco conhecido: se outro plugin trocar a mesma syscall antes, o `sctrlHENPatchSyscall` do NTrophy pode não achar a entrada. O log mostra `hook ok` mesmo assim; se o popup não aparecer num jogo com outro plugin de overlay, esse é o primeiro suspeito.
+
+## D-014 · Medição do desenho no hardware (M1)
+
+O hook mede cada quadro com `sceKernelGetSystemTimeLow` e acumula quadros, média e máximo. A thread grava uma linha no log quando o popup termina. É o dado para o critério "desenho em menos de 1 ms". Se passar disso, a otimização mais provável é pular os pixels de fundo puro com um caminho rápido por linha.
