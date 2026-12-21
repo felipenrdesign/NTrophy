@@ -13,7 +13,6 @@ target_include_directories(nt_sctrl_stubs PRIVATE ${ARK4_DIR}/libs/SystemCtrlFor
 
 add_prx_module(ntrophy main.c hook.c nt_log.c exports.exp)
 
-target_include_directories(ntrophy PRIVATE ${ARK4_DIR}/common/include)
 target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
 target_link_options(ntrophy PRIVATE -nostdlib)
 target_link_libraries(ntrophy PRIVATE

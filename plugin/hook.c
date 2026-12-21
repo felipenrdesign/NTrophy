@@ -20,7 +20,15 @@
 
 #include <pspkernel.h>
 #include <pspthreadman.h>
-#include <systemctrl.h>
+
+/*
+ * Declarações copiadas de ARK-4 common/include/systemctrl.h:400 e :499.
+ * O header inteiro não é incluído porque a linha 163 declara
+ * sceKernelQuerySystemCall com um tipo diferente do pspsdk atual
+ * (docs/DECISOES.md, D-013).
+ */
+unsigned int sctrlHENFindFunction(char *modname, char *libname, unsigned int nid);
+void sctrlHENPatchSyscall(void *addr, void *newaddr);
 
 #define NT_SETFRAMEBUF_NID 0x289D82FE
 
