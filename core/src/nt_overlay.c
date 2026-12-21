@@ -71,7 +71,10 @@ void nt_overlay_service(nt_overlay_t *ov, uint32_t now_us)
     ov->head = (uint8_t)((ov->head + 1) % NT_OVERLAY_QUEUE_MAX);
     ov->count--;
     ov->start_us = now_us;
-    ov->active = 1;   /* por último: a imagem já está pronta */
+    /* Barreira de compilador: a imagem precisa estar escrita antes de
+     * "active" virar 1. O PSP tem um só núcleo, então isso basta. */
+    __asm__ __volatile__("" ::: "memory");
+    ov->active = 1;
 }
 
 int nt_overlay_edge(int position)
