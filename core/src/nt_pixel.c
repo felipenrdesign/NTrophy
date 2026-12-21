@@ -86,6 +86,79 @@ static inline uint32_t over(uint32_t d, uint32_t sr, uint32_t sg, uint32_t sb, u
     return r | (g << 8) | (b << 16) | (d & 0xFF000000u);
 }
 
+/* Resumo de 16 bits de um pixel, nunca 0 (0 = sem marca). */
+static inline uint16_t mark_of(uint32_t v)
+{
+    return (uint16_t)(((v >> 16) ^ v) | 1u);
+}
+
+int nt_canvas_blend_marked(const nt_canvas_t *cv, int x, int y,
+                           const nt_image_t *img, unsigned opacity,
+                           nt_marks_t *mk)
+{
+    if (cv == NULL || cv->base == NULL || img == NULL || img->px == NULL || mk == NULL
+        || mk->marks == NULL)
+        return -1;
+    if (nt_pixfmt_bpp(cv->fmt) == 0 || cv->width <= 0 || cv->height <= 0
+        || cv->stride < cv->width)
+        return -1;
+    if (opacity == 0)
+        return 0;
+    if (opacity > NT_OPACITY_MAX)
+        opacity = NT_OPACITY_MAX;
+
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + img->w; if (x1 > cv->width)  x1 = cv->width;
+    int y1 = y + img->h; if (y1 > cv->height) y1 = cv->height;
+    if (x0 >= x1 || y0 >= y1)
+        return 0;
+
+    const int fmt = cv->fmt;
+    int changed = 0;
+    for (int py = y0; py < y1; py++) {
+        const uint8_t *s = img->px + ((size_t)(py - y) * (size_t)img->w + (size_t)(x0 - x)) * 4u;
+        size_t row = (size_t)py * (size_t)cv->stride;
+        int my = py - mk->box_y;
+        int row_in_box = my >= 0 && my < mk->box_h;
+        for (int px = x0; px < x1; px++, s += 4) {
+            uint32_t sa = s[3];
+            if (sa == 0)
+                continue;
+            int mx = px - mk->box_x;
+            uint16_t *m = (row_in_box && mx >= 0 && mx < mk->box_w)
+                              ? &mk->marks[(size_t)my * (size_t)mk->box_w + (size_t)mx] : NULL;
+
+            uint32_t cur = (fmt == NT_PF_8888) ? ((uint32_t *)cv->base)[row + (size_t)px]
+                                               : ((uint16_t *)cv->base)[row + (size_t)px];
+            if (m != NULL && *m == mark_of(cur))
+                continue;   /* ainda é o pixel que o NTrophy escreveu */
+
+            uint32_t sr = s[0], sg = s[1], sb = s[2];
+            if (opacity != NT_OPACITY_MAX) {
+                sr = (sr * opacity) >> 8;
+                sg = (sg * opacity) >> 8;
+                sb = (sb * opacity) >> 8;
+                sa = (sa * opacity) >> 8;
+                if (sa == 0)
+                    continue;
+            }
+            uint32_t out;
+            if (fmt == NT_PF_8888) {
+                out = over(cur, sr, sg, sb, sa);
+                ((uint32_t *)cv->base)[row + (size_t)px] = out;
+            } else {
+                out = pack(fmt, over(unpack(fmt, cur), sr, sg, sb, sa));
+                ((uint16_t *)cv->base)[row + (size_t)px] = (uint16_t)out;
+            }
+            if (m != NULL)
+                *m = mark_of(out);
+            changed++;
+        }
+    }
+    return changed;
+}
+
 int nt_canvas_blend(const nt_canvas_t *cv, int x, int y,
                     const nt_image_t *img, unsigned opacity)
 {

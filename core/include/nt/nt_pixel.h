@@ -56,6 +56,31 @@ typedef struct {
 int nt_canvas_blend(const nt_canvas_t *cv, int x, int y,
                     const nt_image_t *img, unsigned opacity);
 
+/*
+ * Área de marcas para a mistura idempotente: um uint16 por pixel de um
+ * retângulo fixo da tela (box), com um resumo do valor que o NTrophy escreveu
+ * ali. 0 = sem marca. Zere marks no começo de cada popup.
+ */
+typedef struct {
+    uint16_t *marks;    /* box_w * box_h entradas */
+    int box_x, box_y;
+    int box_w, box_h;
+} nt_marks_t;
+
+/*
+ * Mistura idempotente: como nt_canvas_blend, mas um pixel cujo valor atual
+ * ainda é o que esta função escreveu antes é pulado. Só os pixels que o jogo
+ * redesenhou são misturados de novo. Dá para chamar várias vezes por quadro,
+ * em jogos de buffer único, sem escurecer a translucidez.
+ *
+ * Pixels fora do box são misturados sem marca. Um pixel do jogo que por
+ * acaso tenha o mesmo resumo da marca fica sem popup naquele quadro, o que
+ * não é visível. Retorna os pixels alterados, ou -1 se o canvas for inválido.
+ */
+int nt_canvas_blend_marked(const nt_canvas_t *cv, int x, int y,
+                           const nt_image_t *img, unsigned opacity,
+                           nt_marks_t *mk);
+
 /* Leitura e escrita de um pixel em 0xAABBGGRR (para cenas e prévias no host). */
 uint32_t nt_canvas_get(const nt_canvas_t *cv, int x, int y);
 void     nt_canvas_put(const nt_canvas_t *cv, int x, int y, uint32_t abgr);
