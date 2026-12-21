@@ -1,0 +1,31 @@
+/* hook.h - Hook de sceDisplaySetFrameBuf que desenha o overlay. */
+#ifndef NT_PLUGIN_HOOK_H
+#define NT_PLUGIN_HOOK_H
+
+#include <stdint.h>
+
+#include "nt/nt_overlay.h"
+
+/* Estatísticas do desenho, escritas pelo hook e lidas pela thread. */
+typedef struct {
+    volatile uint32_t frames;     /* quadros com popup desenhado */
+    volatile uint32_t sum_us;
+    volatile uint32_t max_us;
+    volatile uint32_t skipped;    /* quadros com framebuffer recusado */
+    volatile uint32_t last_addr;
+    volatile uint32_t last_stride;
+    volatile uint32_t last_fmt;
+} nt_draw_stats_t;
+
+extern nt_draw_stats_t g_draw_stats;
+
+/*
+ * Instala o hook. ov deve continuar válido enquanto o plugin existir.
+ * Retorna 0, -1 se a função não foi achada.
+ */
+int nt_hook_install(const nt_overlay_t *ov);
+
+/* Zera as estatísticas (thread do plugin). */
+void nt_hook_reset_stats(void);
+
+#endif /* NT_PLUGIN_HOOK_H */

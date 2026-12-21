@@ -1,12 +1,24 @@
 # Plugin PRX de kernel. Equivale a BUILD_PRX=1 + USE_KERNEL_LIBS=1 do
 # pspsdk (psp/sdk/lib/build.mak, linhas 73-91), via add_prx_module do pspdev
 # (psp/share/AddPrxModule.cmake).
-add_prx_module(ntrophy main.c exports.exp)
 
+# Stubs do SystemCtrl do ARK-4, só das funções usadas (docs/DECISOES.md, D-013).
+set(ARK4_DIR ${PROJECT_SOURCE_DIR}/third_party/ark4)
+add_library(nt_sctrl_stubs STATIC
+    stubs/sctrl_0000.S   # IMPORT_START SystemCtrlForKernel
+    stubs/sctrl_0007.S   # sctrlHENFindFunction
+    stubs/sctrl_0008.S   # sctrlHENPatchSyscall
+)
+target_include_directories(nt_sctrl_stubs PRIVATE ${ARK4_DIR}/libs/SystemCtrlForKernel)
+
+add_prx_module(ntrophy main.c hook.c nt_log.c exports.exp)
+
+target_include_directories(ntrophy PRIVATE ${ARK4_DIR}/common/include)
 target_compile_options(ntrophy PRIVATE ${NT_WARNINGS} -fno-exceptions)
 target_link_options(ntrophy PRIVATE -nostdlib)
 target_link_libraries(ntrophy PRIVATE
     nt_core
+    nt_sctrl_stubs
     pspdebug pspdisplay_driver pspctrl_driver pspmodinfo pspsdk pspkernel
     gcc
 )

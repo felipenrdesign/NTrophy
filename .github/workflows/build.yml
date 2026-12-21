@@ -38,8 +38,12 @@ jobs:
           if command -v apk >/dev/null; then apk add --no-cache git cmake make; fi
           psp-gcc --version | head -n 1
           cmake --version | head -n 1
-      # O build PSP ainda não usa submódulos (o SystemCtrl entra com o hook).
       - uses: actions/checkout@v4
+      # O plugin usa os headers e stubs do SystemCtrl do ARK-4.
+      - name: Submódulos
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 third_party/ark4
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
