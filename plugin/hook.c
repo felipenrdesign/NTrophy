@@ -20,6 +20,12 @@
  *    pspsdk src/user/psputils.h:83,78, UtilsForKernel 0xBFA98062 e 0x34B9FA9E
  *    (src/kernel/UtilsForKernel.S:84,81). O ARK usa a segunda em
  *    core/systemctrl/src/hooknids.c:155.
+ *  - sceDisplayWaitVblankStart: pspsdk src/display/pspdisplay.h:123,
+ *    sceDisplay_driver 0x984C27E7 (src/display/sceDisplay_driver.S:75),
+ *    remapeado no 6.60 pelo ARK (core/systemctrl/src/nid_660_data.c:479)
+ *  - sceDisplayGetFrameBuf: pspsdk src/display/pspdisplay.h:113,
+ *    sceDisplay_driver 0xEEDA2E54 (sceDisplay_driver.S:45), remapeado
+ *    (nid_660_data.c:470). sync 0 (PSP_DISPLAY_SETBUF_IMMEDIATE) = buffer na tela.
  *
  * Regras do hook: sem I/O, sem alocação, sempre chama a original. A única
  * espera é sceGeDrawSync, e só enquanto um popup está na tela (D-016).
@@ -30,6 +36,7 @@
 #include <pspthreadman.h>
 #include <pspge.h>
 #include <psputils.h>
+#include <pspdisplay.h>
 
 /*
  * Declarações copiadas de ARK-4 common/include/systemctrl.h:400 e :499.
@@ -48,6 +55,7 @@ nt_draw_stats_t g_draw_stats;
 
 static set_frame_buf_t g_orig;
 static const nt_overlay_t *g_ov;
+volatile int g_draw_mode = NT_DRAW_VBLANK;
 
 /*
  * Aceita só framebuffers na VRAM (0x04000000, 2 MB) ou na RAM principal
@@ -82,7 +90,8 @@ static void cache_rows(uint8_t *base, int stride_bytes, int bpp, int x0, int x1,
     }
 }
 
-static void draw_overlay(const nt_overlay_t *ov, void *topaddr, int bufferwidth, int pixelformat)
+static void draw_overlay(const nt_overlay_t *ov, void *topaddr, int bufferwidth, int pixelformat,
+                         int wait_ge)
 {
     int bpp = nt_pixfmt_bpp(pixelformat);
     void *fb = (bpp != 0 && bufferwidth >= NT_SCREEN_W && bufferwidth <= 1024)
@@ -102,7 +111,7 @@ static void draw_overlay(const nt_overlay_t *ov, void *topaddr, int bufferwidth,
      * acabar de desenhar nele, e o GE apagaria o popup (GTA VCS, D-016).
      * Fora de contexto de thread a chamada falha e o quadro é pulado.
      */
-    if (sceGeDrawSync(PSP_GE_LIST_DONE) < 0) {
+    if (wait_ge && sceGeDrawSync(PSP_GE_LIST_DONE) < 0) {
         g_draw_stats.skipped++;
         return;
     }
@@ -140,9 +149,45 @@ static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int
     g_draw_stats.last_stride = (uint32_t)bufferwidth;
     g_draw_stats.last_fmt = (uint32_t)pixelformat;
     g_draw_stats.last_sync = (uint32_t)sync;
-    if (ov != 0 && ov->active && topaddr != 0)
-        draw_overlay(ov, topaddr, bufferwidth, pixelformat);
+    int mode = g_draw_mode;
+    if (ov != 0 && ov->active && topaddr != 0 && mode != NT_DRAW_VBLANK)
+        draw_overlay(ov, topaddr, bufferwidth, pixelformat, mode == NT_DRAW_FRAME_GE);
     return g_orig(topaddr, bufferwidth, pixelformat, sync);
+}
+
+/*
+ * Modo vblank: logo no início do retraço vertical, desenha no buffer que
+ * acabou de entrar na tela. O GE já terminou esse buffer (o jogo só troca
+ * para um buffer pronto) e ainda não voltou a desenhar nele. Cada buffer
+ * recebe o popup uma vez: se o jogo não trocou de buffer, não redesenha,
+ * para não somar a translucidez duas vezes.
+ */
+int nt_vblank_thread(SceSize args, void *argp)
+{
+    (void)args;
+    (void)argp;
+    void *last_addr = 0;
+    uint32_t last_calls = 0;
+    for (;;) {
+        const nt_overlay_t *ov = g_ov;
+        if (ov == 0 || !ov->active || g_draw_mode != NT_DRAW_VBLANK) {
+            last_addr = 0;
+            sceKernelDelayThread(10000);
+            continue;
+        }
+        sceDisplayWaitVblankStart();
+        void *addr = 0;
+        int bw = 0, fmt = 0;
+        if (sceDisplayGetFrameBuf(&addr, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE) < 0 || addr == 0)
+            continue;
+        uint32_t calls = g_draw_stats.calls;
+        if (addr == last_addr && calls == last_calls)
+            continue;
+        last_addr = addr;
+        last_calls = calls;
+        draw_overlay(ov, addr, bw, fmt, 0);
+    }
+    return 0;
 }
 
 int nt_hook_install(const nt_overlay_t *ov)
