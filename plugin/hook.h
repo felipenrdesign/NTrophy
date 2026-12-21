@@ -18,6 +18,10 @@ typedef struct {
     volatile uint32_t ge_end_screen;    /* modo 4: fim do GE, desenho no buffer em tela */
     volatile uint32_t hud_passes;       /* modo HUD: passadas de desenho */
     volatile uint32_t hud_pixels;       /* modo HUD: pixels redesenhados (o jogo tinha apagado) */
+    volatile uint32_t hc_start_sum;     /* modo HUD: linha de varredura no início da 1ª passada */
+    volatile uint32_t hc_end_sum;       /* ... e no fim */
+    volatile uint32_t hc_end_max;
+    volatile uint32_t hc_samples;
     volatile uint32_t skipped;    /* quadros com framebuffer recusado */
     volatile uint32_t last_addr;
     volatile uint32_t last_stride;
