@@ -120,3 +120,16 @@ Com a espera pelo GE (D-016), o popup passou a piscar no GTA VCS e sumiu do Midn
 3. **vblank:** uma thread de prioridade 0x11 acorda no início de cada vblank e desenha no buffer que acabou de entrar na tela, lido com `sceDisplayGetFrameBuf`. O GE já terminou esse buffer. Cada buffer recebe o popup uma vez. É o modo inicial.
 
 O modo que funcionar em mais jogos vira o padrão. Se nenhum servir, o próximo passo é desenhar pelo GE.
+
+## D-018 · O que o log do modo 2 mostrou (M1)
+
+O log enviado em 21/12/2026 ainda era da versão com espera pelo GE (sem "modo" nas linhas):
+
+- **GTA VCS:** na maior parte dos quadros, `sceGeDrawSync` falhou (por exemplo, 69 recusados em 74 chamadas). Isso indica que o jogo troca o buffer num contexto em que não dá para esperar, provavelmente uma interrupção. Por isso o popup piscava.
+- **Midnight Club:** 0 chamadas de troca de buffer durante os popups. O jogo desenha sempre no mesmo buffer (0x04000000), então os modos 1 e 2 não têm onde desenhar.
+- **Custo:** cerca de 1,9 ms por quadro, ainda acima da meta de 1 ms.
+
+Mudanças no modo 3 (vblank):
+
+- Redesenha a cada vblank quando o jogo redesenha o buffer, inclusive em jogos de buffer único. Para não misturar o popup duas vezes no mesmo buffer, guarda 4 pixels de controle por buffer depois de desenhar e só redesenha se eles mudaram.
+- O cache é tratado com 2 chamadas `sceKernelDcacheWritebackInvalidateAll` por quadro, em vez de 88 chamadas por linha.
