@@ -19,7 +19,9 @@
  *    CROSS em src/utility/psputility.h:51-52
  *  - sceCtrlReadBufferPositive, PSP_CTRL_*: src/ctrl/pspctrl.h:53-77
  *  - sceRtcGetCurrentClockLocalTime / sceRtcGetTime_t: src/rtc/psprtc.h:63,237
- *  - sceKernelGetModel: src/user/pspsysmem.h (modelo 4 = PSP Go)
+ *  - Dispositivo: o EBOOT roda de onde foi aberto. "ms0:" se tiver a pasta
+ *    PSP, senão "ef0:" (memória interna do PSP Go). Assim não precisa do
+ *    modelo, que em modo usuário exige o KUBridge do ARK.
  */
 #include <pspkernel.h>
 #include <pspctrl.h>
@@ -27,6 +29,7 @@
 #include <pspgu.h>
 #include <psprtc.h>
 #include <psputility.h>
+#include <pspiofilemgr.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,7 +42,6 @@ PSP_MODULE_INFO("NTrophy Manager", PSP_MODULE_USER, NT_VERSION_MAJOR, NT_VERSION
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(-1024);   /* toda a RAM de usuário menos 1 MB */
 
-int sceKernelGetModel(void);
 
 #define BUF_W   512
 #define SCR_W   480
@@ -420,9 +422,14 @@ int main(void)
     if (th >= 0)
         sceKernelStartThread(th, 0, NULL);
 
-    if (sceKernelGetModel() == 4) {   /* PSP Go: memória interna */
-        SceUID d = sceIoDopen("ef0:/PSP");
-        if (d >= 0) { sceIoDclose(d); g_dev = "ef0:"; }
+    {
+        SceUID d = sceIoDopen("ms0:/PSP");
+        if (d >= 0) {
+            sceIoDclose(d);
+        } else if ((d = sceIoDopen("ef0:/PSP")) >= 0) {
+            sceIoDclose(d);
+            g_dev = "ef0:";   /* PSP Go sem cartão */
+        }
     }
     mgr_platform(&g_plat);
     mgr_mkdirs(g_dev);

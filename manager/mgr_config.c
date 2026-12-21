@@ -19,13 +19,6 @@
 #include "nt/nt_le.h"
 #include "nt/nt_overlay.h"
 
-static void copy(char *dst, size_t cap, const char *src)
-{
-    size_t k = 0;
-    for (; src[k] && k < cap - 1; k++) dst[k] = src[k];
-    dst[k] = '\0';
-}
-
 static int starts(const char *s, const char *p)
 {
     while (*p) if (*s++ != *p++) return 0;
