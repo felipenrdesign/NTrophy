@@ -42,6 +42,12 @@ else()
         add_link_options(-fsanitize=address,undefined)
     endif()
 
+    # Fuzzing: o core precisa da instrumentação de cobertura do libFuzzer.
+    option(NTROPHY_FUZZ "Alvos do libFuzzer (clang)" OFF)
+    if(NTROPHY_FUZZ)
+        add_compile_options(-fsanitize=fuzzer-no-link)
+    endif()
+
     enable_testing()
     add_subdirectory(core)
     add_subdirectory(tools/gen_font)

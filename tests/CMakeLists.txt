@@ -24,7 +24,6 @@ nt_add_test(test_fuzz)
 
 # Fuzzing guiado por cobertura (clang): cmake -DNTROPHY_FUZZ=ON
 #   ./build-host/tests/fuzz_trophy -max_total_time=60
-option(NTROPHY_FUZZ "Alvos do libFuzzer (clang)" OFF)
 if(NTROPHY_FUZZ)
     foreach(target fuzz_trophy fuzz_journal)
         add_executable(${target} fuzz/${target}.c)
