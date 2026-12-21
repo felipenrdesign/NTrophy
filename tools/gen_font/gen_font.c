@@ -1,10 +1,13 @@
 /*
  * gen_font - Gera core/src/nt_font_data.c a partir de TTFs com stb_truetype.
  *
- * Uso: gen_font <saida.c> <nome>:<arquivo.ttf>:<tamanho_em_px> [...]
+ * Uso: gen_font <saida.c> <nome>:<arquivo.ttf>:<tamanho_em_px>[:<gama>] [...]
  *
- * O tamanho é o do em (como font-size em CSS). Cada glifo é rasterizado com
- * a origem alinhada ao pixel e guardado com alfa de 4 bits. A saída é
+ * O tamanho é o do em (como font-size em CSS). Para nitidez na tela do PSP,
+ * sem hinting: a escala é ajustada para a altura-x cair num pixel inteiro, e
+ * o alfa passa por uma curva de gama (< 1 engrossa as bordas, útil para texto
+ * claro em fundo escuro). Cada glifo é rasterizado com a origem alinhada ao
+ * pixel e guardado com alfa de 4 bits. A saída é
  * determinística: o teste font_data_up_to_date regenera e compara.
  */
 #include <stdio.h>
@@ -46,7 +49,7 @@ static const char *base_name(const char *p)
     return s ? s + 1 : p;
 }
 
-static int emit_font(FILE *out, const char *name, const char *ttf_path, double em_px)
+static int emit_font(FILE *out, const char *name, const char *ttf_path, double em_px, double gamma)
 {
     long size;
     unsigned char *ttf = read_file(ttf_path, &size);
@@ -57,7 +60,18 @@ static int emit_font(FILE *out, const char *name, const char *ttf_path, double e
         fprintf(stderr, "%s: TTF inválida\n", ttf_path);
         return -1;
     }
-    const float scale = stbtt_ScaleForMappingEmToPixels(&info, (float)em_px);
+    float scale = stbtt_ScaleForMappingEmToPixels(&info, (float)em_px);
+
+    /* Altura-x num pixel inteiro: topo das minúsculas alinhado à grade. */
+    {
+        int x0, y0, x1, y1;
+        if (stbtt_GetCodepointBox(&info, 'x', &x0, &y0, &x1, &y1) && y1 > 0) {
+            double xh = y1 * (double)scale;
+            double snapped = floor(xh + 0.5);
+            if (snapped >= 1.0)
+                scale = (float)(snapped / y1);
+        }
+    }
 
     int asc, desc, gap;
     stbtt_GetFontVMetrics(&info, &asc, &desc, &gap);
@@ -96,14 +110,17 @@ static int emit_font(FILE *out, const char *name, const char *ttf_path, double e
         o->a4 = calloc((size_t)(rb * o->h), 1);
         for (int y = 0; y < o->h; y++)
             for (int x = 0; x < o->w; x++) {
-                unsigned v = (a8[y * o->w + x] * 15u + 127u) / 255u;
+                double a = a8[y * o->w + x] / 255.0;
+                if (gamma != 1.0)
+                    a = pow(a, gamma);
+                unsigned v = (unsigned)lround(a * 15.0);
                 o->a4[y * rb + x / 2] |= (unsigned char)(x & 1 ? v << 4 : v);
             }
         free(a8);
     }
 
     /* Bitmap. */
-    fprintf(out, "/* %s: %s, %.1f px (em) */\n", name, base_name(ttf_path), em_px);
+    fprintf(out, "/* %s: %s, %.1f px (em), gama %.2f */\n", name, base_name(ttf_path), em_px, gamma);
     fprintf(out, "static const uint8_t %s_bitmap[] = {\n", name);
     long offset = 0;
     long offsets[MAX_GLYPHS];
@@ -181,7 +198,7 @@ int main(int argc, char **argv)
     fprintf(out,
         "/*\n"
         " * GERADO por tools/gen_font. Não edite à mão.\n"
-        " * Fontes: Inter (SIL Open Font License 1.1, assets/fonts/OFL.txt).\n"
+        " * Fonte: M PLUS 1p (SIL Open Font License 1.1, assets/fonts/OFL-MPLUS1p.txt).\n"
         " */\n"
         "#include \"nt/nt_font.h\"\n\n");
 
@@ -190,14 +207,20 @@ int main(int argc, char **argv)
         snprintf(spec, sizeof spec, "%s", argv[i]);
         char *name = spec;
         char *path = strchr(name, ':');
-        char *px = path ? strrchr(path + 1, ':') : NULL;
+        char *px = path ? strchr(path + 1, ':') : NULL;
         if (!path || !px) {
             fprintf(stderr, "argumento inválido: %s\n", argv[i]);
             return 2;
         }
         *path++ = '\0';
         *px++ = '\0';
-        if (emit_font(out, name, path, atof(px)) != 0)
+        double gamma = 1.0;
+        char *g = strchr(px, ':');
+        if (g) {
+            *g++ = '\0';
+            gamma = atof(g);
+        }
+        if (emit_font(out, name, path, atof(px), gamma) != 0)
             return 1;
     }
     fclose(out);
