@@ -15,11 +15,8 @@
 #define TIER_X          TEXT_X
 #define TIER_Y          (LINE2_BASELINE - 10)
 #define NAME_X          (TIER_X + TIER_SIZE + 4)
-#define MARK_SIZE       22
-#define MARK_X          (NT_POPUP_W - 8 - MARK_SIZE)
-#define MARK_Y          ((NT_POPUP_H - MARK_SIZE) / 2)
-#define LINE1_MAX_W     (MARK_X - 6 - TEXT_X)
-#define LINE2_MAX_W     (MARK_X - 6 - NAME_X)
+#define LINE1_MAX_W     (NT_POPUP_W - 10 - TEXT_X)
+#define LINE2_MAX_W     (NT_POPUP_W - 10 - NAME_X)
 
 #define RGB(r, g, b)    ((uint32_t)(r) | ((uint32_t)(g) << 8) | ((uint32_t)(b) << 16))
 #define BG_COLOR        RGB(0x15, 0x17, 0x1C)
@@ -27,7 +24,6 @@
 #define BORDER_ALPHA    26u    /* branco a 10% */
 #define LINE1_COLOR     RGB(0xF2, 0xF2, 0xF2)
 #define LINE2_COLOR     RGB(0xD5, 0xD8, 0xDE)
-#define MARK_ALPHA      90u    /* marca própria, discreta */
 
 nt_tier_t nt_tier_from_points(unsigned points)
 {
@@ -157,23 +153,6 @@ static void draw_default_icon(nt_image_t *img)
     draw_trophy(img, ICON_X + 6, ICON_Y + 6, NT_ICON_SIZE - 12, BG_COLOR);
 }
 
-/* Marca do NTrophy à direita: quadrado vazado com as iniciais (arte própria). */
-static void draw_mark(nt_image_t *img)
-{
-    for (int i = 0; i < MARK_SIZE; i++) {
-        over_px(img, MARK_X + i, MARK_Y, RGB(0xFF, 0xFF, 0xFF), MARK_ALPHA);
-        over_px(img, MARK_X + i, MARK_Y + MARK_SIZE - 1, RGB(0xFF, 0xFF, 0xFF), MARK_ALPHA);
-        if (i > 0 && i < MARK_SIZE - 1) {
-            over_px(img, MARK_X, MARK_Y + i, RGB(0xFF, 0xFF, 0xFF), MARK_ALPHA);
-            over_px(img, MARK_X + MARK_SIZE - 1, MARK_Y + i, RGB(0xFF, 0xFF, 0xFF), MARK_ALPHA);
-        }
-    }
-    const char *txt = "NT";
-    int w = (nt_font_measure_q4(&nt_font_title, txt) + 3) / 4;
-    draw_text(img, &nt_font_title, MARK_X + (MARK_SIZE - w) / 2, MARK_Y + 15, txt,
-              RGB(0xFF, 0xFF, 0xFF), 150u);
-}
-
 void nt_popup_compose(nt_image_t *dst, const nt_popup_content_t *c, const uint8_t *icon, int edge)
 {
     if (dst == NULL || dst->px == NULL || dst->w != NT_POPUP_W || dst->h != NT_POPUP_H || c == NULL)
@@ -226,6 +205,4 @@ void nt_popup_compose(nt_image_t *dst, const nt_popup_content_t *c, const uint8_
     draw_text(dst, &nt_font_title, TEXT_X, LINE1_BASELINE, line1, LINE1_COLOR, 255u);
     draw_trophy(dst, TIER_X, TIER_Y, TIER_SIZE, nt_tier_color(tier));
     draw_text(dst, &nt_font_body, NAME_X, LINE2_BASELINE, line2, LINE2_COLOR, 255u);
-
-    draw_mark(dst);
 }
