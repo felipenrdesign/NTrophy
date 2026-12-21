@@ -58,6 +58,11 @@ static void *uncached_fb(void *topaddr, int stride)
 static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int sync)
 {
     const nt_overlay_t *ov = g_ov;
+    g_draw_stats.calls++;
+    g_draw_stats.last_addr = (uint32_t)topaddr;
+    g_draw_stats.last_stride = (uint32_t)bufferwidth;
+    g_draw_stats.last_fmt = (uint32_t)pixelformat;
+    g_draw_stats.last_sync = (uint32_t)sync;
     if (ov != 0 && ov->active && topaddr != 0) {
         void *fb = (bufferwidth >= NT_SCREEN_W && bufferwidth <= 1024)
                        ? uncached_fb(topaddr, bufferwidth) : 0;
@@ -75,9 +80,6 @@ static int hook_SetFrameBuf(void *topaddr, int bufferwidth, int pixelformat, int
         } else {
             g_draw_stats.skipped++;
         }
-        g_draw_stats.last_addr = (uint32_t)topaddr;
-        g_draw_stats.last_stride = (uint32_t)bufferwidth;
-        g_draw_stats.last_fmt = (uint32_t)pixelformat;
     }
     return g_orig(topaddr, bufferwidth, pixelformat, sync);
 }
