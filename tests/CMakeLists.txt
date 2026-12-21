@@ -61,10 +61,10 @@ set(RC_DIR ${PROJECT_SOURCE_DIR}/third_party/rcheevos)
 file(GLOB RC_HASH_SRC ${RC_DIR}/src/rhash/*.c)
 add_executable(rc_hash_cli pc/rc_hash_cli.c ${RC_HASH_SRC} ${RC_DIR}/src/rc_util.c ${RC_DIR}/src/rc_compat.c)
 target_include_directories(rc_hash_cli PRIVATE ${RC_DIR}/include ${RC_DIR}/src)
-target_compile_definitions(rc_hash_cli PRIVATE RC_NO_THREADS)
+target_compile_definitions(rc_hash_cli PRIVATE RC_NO_THREADS _GNU_SOURCE)
 target_compile_options(rc_hash_cli PRIVATE -w -fno-sanitize=all)
 target_link_options(rc_hash_cli PRIVATE -fno-sanitize=all)
-set_target_properties(rc_hash_cli PROPERTIES C_STANDARD 99)
+set_target_properties(rc_hash_cli PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)   # strcasecmp, strdup
 add_executable(nt_merge_cli pc/nt_merge_cli.c)
 target_link_libraries(nt_merge_cli PRIVATE nt_core)
 
