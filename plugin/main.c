@@ -25,6 +25,7 @@
 #include <pspctrl.h>
 
 #include "hook.h"
+#include "ge_draw.h"
 #include "nt_log.h"
 #include "nt/nt_overlay.h"
 #include "nt/nt_version.h"
@@ -45,7 +46,7 @@ PSP_MODULE_INFO("NTrophy", 0x1007, NT_VERSION_MAJOR, NT_VERSION_MINOR);
 #define NT_VBLANK_PRIORITY 0x11
 #define NT_VBLANK_STACK    0x2000
 
-static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE", "auto", "HUD" };
+static const char *const k_mode_names[NT_DRAW_MODES] = { "quadro", "quadro+GE", "vblank", "fim do GE", "auto", "HUD", "GPU" };
 
 static uint8_t g_popup_image[NT_POPUP_BYTES] __attribute__((aligned(16)));
 static nt_overlay_t g_overlay;
@@ -84,7 +85,7 @@ static void push_test(int i)
     while (*pre != '\0') c.title[n++] = *pre++;
     c.title[n++] = (char)('1' + g_draw_mode);
     if (g_draw_mode == NT_DRAW_AUTO) {
-        c.title[n++] = g_auto_swap ? 'v' : 'h';
+        c.title[n++] = g_auto_swap ? 'v' : (g_auto_sync ? 'g' : 'h');
     }
     c.title[n++] = ':';
     c.title[n++] = ' ';
@@ -162,7 +163,7 @@ static void log_stats(void)
     nt_line_str(&l, " ");
     nt_line_str(&l, k_mode_names[g_draw_mode]);
     if (g_draw_mode == NT_DRAW_AUTO)
-        nt_line_str(&l, g_auto_swap ? ", usando vblank" : ", usando HUD");
+        nt_line_str(&l, g_auto_swap ? ", usando vblank" : (g_auto_sync ? ", usando GPU" : ", usando HUD"));
     nt_line_str(&l, "): chamadas do jogo ");
     nt_line_uint(&l, s.calls - g_calls_at_start);
     nt_line_str(&l, ", quadros desenhados ");
@@ -185,6 +186,21 @@ static void log_stats(void)
     nt_line_uint(&l, s.hc_samples ? s.hc_end_sum / s.hc_samples : 0);
     nt_line_str(&l, "/");
     nt_line_uint(&l, s.hc_end_max);
+    nt_line_str(&l, ", GPU listas/ocupado/intacto/erros ");
+    nt_line_uint(&l, g_ge_stats.enqueued);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, g_ge_stats.busy);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, g_ge_stats.unchanged);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, g_ge_stats.errors);
+    if (g_ge_stats.errors) {
+        nt_line_str(&l, " (");
+        nt_line_hex(&l, g_ge_stats.last_error);
+        nt_line_str(&l, ")");
+    }
+    nt_line_str(&l, ", controle ");
+    nt_line_uint(&l, g_ge_stats.probes);
     nt_line_str(&l, ", fim do GE troca/tela ");
     nt_line_uint(&l, s.ge_end_back);
     nt_line_str(&l, "/");
