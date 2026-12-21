@@ -18,6 +18,14 @@ static void on_ach(void *u, const nt_set_ach_t *a)
     strncpy(c->memaddr, a->memaddr, sizeof c->memaddr - 1);
 }
 
+static void on_badge(void *u, const nt_set_ach_t *a)
+{
+    struct { int n; char badge[3][16]; } *c = u;
+    if (c->n < 3)
+        strcpy(c->badge[c->n], a->badge);
+    c->n++;
+}
+
 static char buf[4096];
 
 static size_t load(const char *text)
@@ -61,6 +69,22 @@ int main(void)
     memset(&c, 0, sizeof c);
     NT_CHECK(nt_set_parse(buf, n, &g, on_ach, &c, &st) == 0);
     NT_CHECK(c.n == 1 && c.ids[0] == 6 && st.bad_lines == 8);
+
+    /* Badge que sairia da pasta icons/ vira vazio. */
+    n = load("G\t1\tJ\th\t1\n"
+             "A\t1\t5\tT\tD\t../../SEPLUGINS/x\tM\n"
+             "A\t2\t5\tT\tD\tok_12-3\tM\n"
+             "A\t3\t5\tT\tD\t1234567890123456\tM\n");
+    {
+        typedef struct { int n; char badge[3][16]; } bc_t;
+        static bc_t bc;
+        memset(&bc, 0, sizeof bc);
+        NT_CHECK(nt_set_parse(buf, n, &g, on_badge, &bc, &st) == 0);
+        NT_CHECK(bc.n == 3);
+        NT_CHECK(bc.badge[0][0] == '\0');
+        NT_CHECK(strcmp(bc.badge[1], "ok_12-3") == 0);
+        NT_CHECK(bc.badge[2][0] == '\0');   /* longo demais */
+    }
 
     /* Versão desconhecida. */
     n = load("V\t2\nG\t1\tJ\th\t1\n");

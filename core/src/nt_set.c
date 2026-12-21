@@ -31,6 +31,26 @@ static void copy_utf8(char *dst, size_t cap, const char *src)
     dst[n] = '\0';
 }
 
+/*
+ * O badge vira nome de arquivo (icons/<badge>.raw) no plugin e no
+ * gerenciador: só letras, dígitos, '_' e '-', até 15 caracteres. Qualquer
+ * outra coisa (como "../x") vira vazio, e a interface usa o ícone padrão.
+ */
+static void copy_badge(char *dst, size_t cap, const char *src)
+{
+    size_t k = 0;
+    for (; src[k] != '\0'; k++) {
+        char c = src[k];
+        int ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
+        if (!ok || k >= cap - 1) {
+            dst[0] = '\0';
+            return;
+        }
+        dst[k] = c;
+    }
+    dst[k] = '\0';
+}
+
 #define MAX_FIELDS 8
 
 /* Separa a linha [p, end) em campos, trocando TAB por 0. Retorna a quantidade. */
@@ -112,7 +132,7 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
                 continue;
             }
             copy_utf8(a.title, sizeof a.title, f[3]);
-            copy_utf8(a.badge, sizeof a.badge, f[5]);
+            copy_badge(a.badge, sizeof a.badge, f[5]);
             a.desc = f[4];
             a.memaddr = f[6];
             stats->achievements++;

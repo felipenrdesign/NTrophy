@@ -1,7 +1,8 @@
 """pc_sync - sincroniza os troféus do NTrophy com o RetroAchievements pelo PC.
 
 Uso (com o Memory Stick ligado no PC, pelo USB ou leitor de cartão):
-  python pc_sync <raiz do cartão> entrar          faz login e guarda o token (nunca a senha)
+  python pc_sync <raiz do cartão> entrar          faz login e guarda o token no PC (nunca a senha)
+  python pc_sync <raiz do cartão> sair            apaga o token do PC e do cartão
   python pc_sync <raiz do cartão> jogos           acha os jogos e baixa conjuntos e ícones
   python pc_sync <raiz do cartão> status          mostra os troféus e os pendentes
   python pc_sync <raiz do cartão> sincronizar     incorpora o journal, baixa conjuntos e,
@@ -16,6 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import credentials  # noqa: E402
 import ntfiles  # noqa: E402
 import sync  # noqa: E402
 from raapi import NetError, RAClient, RAError  # noqa: E402
@@ -25,21 +27,31 @@ def say(msg):
     print(msg, flush=True)
 
 
-def need_login(client, prof):
-    if not prof["user"] or not prof["token"]:
+def need_login(client, cred):
+    if not cred["user"] or not cred["token"]:
         say("Sem login. Rode primeiro: python pc_sync <cartão> entrar")
         return False
-    client.user, client.token = prof["user"], prof["token"]
+    client.user, client.token = cred["user"], cred["token"]
     return True
+
+
+def wipe_card_token(stick, prof):
+    """Versões antigas do pc_sync guardavam o token no cartão: apaga."""
+    if prof["token"]:
+        prof["token"] = ""
+        ntfiles.write_profile(stick, prof)
+        return True
+    return False
 
 
 def main(argv=None, client=None):
     ap = argparse.ArgumentParser(prog="pc_sync", description="Sincroniza o NTrophy com o RetroAchievements.")
     ap.add_argument("raiz", help="raiz do Memory Stick (por exemplo E:\\ ou /media/PSP)")
-    ap.add_argument("comando", choices=["entrar", "jogos", "status", "sincronizar"])
+    ap.add_argument("comando", choices=["entrar", "sair", "jogos", "status", "sincronizar"])
     ap.add_argument("--usuario", help="usuário do RA (entrar)")
     ap.add_argument("--enviar", action="store_true", help="manda os troféus pendentes ao RA")
     ap.add_argument("--sem-icones", action="store_true", help="não baixa os ícones")
+    ap.add_argument("--credenciais", help=argparse.SUPPRESS)   # caminho alternativo (testes)
     a = ap.parse_args(argv)
 
     if not os.path.isdir(os.path.join(a.raiz, "PSP")):
@@ -47,16 +59,32 @@ def main(argv=None, client=None):
         return 2
     stick = ntfiles.Stick(a.raiz)
     prof = ntfiles.read_profile(stick)
+    cred = credentials.load(a.credenciais)
     client = client or RAClient()
 
     try:
         if a.comando == "entrar":
-            user = a.usuario or input(f"Usuário do RetroAchievements [{prof['user']}]: ").strip() or prof["user"]
+            default = cred["user"] or prof["user"]
+            user = a.usuario or input(f"Usuário do RetroAchievements [{default}]: ").strip() or default
             password = getpass.getpass("Senha (não fica guardada): ")
-            client.login(user, password=password)
-            prof["user"], prof["token"] = client.user, client.token
+            try:
+                client.login(user, password=password)
+            finally:
+                password = None
+            credentials.save(client.user, client.token, a.credenciais)
+            prof["user"] = client.user            # o cartão só guarda o nome, para o gerenciador mostrar
+            prof["token"] = ""
             ntfiles.write_profile(stick, prof)
-            say(f"Login ok como {client.user}. O token ficou no save do NTrophy.")
+            say(f"Login ok como {client.user}. O token ficou só neste PC ({credentials.default_path() if not a.credenciais else a.credenciais}).")
+            return 0
+
+        if a.comando == "sair":
+            removed = credentials.forget(a.credenciais)
+            wiped = wipe_card_token(stick, prof)
+            say("Token apagado deste PC." if removed else "Não havia token neste PC.")
+            if wiped:
+                say("Também apaguei um token antigo que estava no Memory Stick.")
+            say("Para invalidar o token em todos os lugares, troque a senha no site do RetroAchievements.")
             return 0
 
         if a.comando == "status":
@@ -67,7 +95,9 @@ def main(argv=None, client=None):
                 say(f"  jogo {t.game_id} conquista {t.ach_id}")
             return 0
 
-        if not need_login(client, prof):
+        if wipe_card_token(stick, prof):
+            say("Apaguei um token antigo que estava no Memory Stick (agora ele fica só no PC).")
+        if not need_login(client, cred):
             return 1
 
         if a.comando == "jogos":

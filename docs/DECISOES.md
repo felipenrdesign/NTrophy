@@ -328,3 +328,23 @@ Print do usuário (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): todos os jog
 - **Segundos desde o desbloqueio:** o RTC do PSP guarda a hora local como se fosse UTC, então o PC usa a hora local no mesmo formato. Relógio suspeito, valor negativo ou acima de 10 anos mandam 0. Se o fuso do PC e o do PSP forem diferentes, o horário no site fica deslocado pela diferença; o troféu vale do mesmo jeito.
 - **Token:** gravado no `PROFILE.BIN` do save (mesmo layout do gerenciador, `manager/mgr_config.c`), nunca a senha.
 - **Gerenciador:** a Platina deixou de contar como pendente.
+
+## D-035 · Revisão de segurança (M5)
+
+Pedido em 22/12/2026: o processo mais seguro possível, sem dados vulneráveis.
+
+**O que precisa de proteção:** a senha do RA (dá controle total da conta), o token de conexão (permite enviar desbloqueios e ler o progresso em nome do usuário; é invalidado ao trocar a senha), a Web API Key (só leitura de dados públicos e do perfil) e a integridade do PSP (o plugin roda em modo kernel).
+
+**Já estava certo:** senha pedida só no login, nunca gravada nem logada; envio desligado por padrão; plugin só lê a RAM do jogo; parsers com CRC, limites e fuzzing; `index.dat` não aceita caminho para fora de `sets/`.
+
+**Corrigido agora:**
+
+- **Caminho pelo nome do badge:** o `BadgeName` que vem do servidor virava `icons/<badge>.raw` sem filtro, no `pc_sync`, no plugin (modo kernel) e no gerenciador. Um valor como `../../SEPLUGINS/x` gravaria ou leria fora da pasta. Agora o badge precisa ser `[A-Za-z0-9_-]{1,15}`, nos três lugares (`core/src/nt_set.c`, `tools/ra_json_to_set.py`, `tools/conversor.html`); senão vira o ícone padrão. Teste em `test_set` e `test_tools`.
+- **Token fora do Memory Stick:** o `pc_sync` guardava o token no `PROFILE.BIN` do cartão, em texto. Quem copiasse o cartão (ou um backup do save) levava o token. Agora ele fica no PC, em `~/.ntrophy/credenciais.json` com permissão 0600; o cartão guarda só o nome do usuário. Um token antigo no cartão é apagado na primeira execução. Novo comando `sair`. O teste confere que nenhum arquivo do cartão contém o token.
+- **Rede:** só HTTPS (HTTP só para 127.0.0.1, nos testes); TLS 1.2 ou mais novo com verificação de certificado e nome; nenhum redirecionamento é seguido, para a senha e o token não irem para outro host; respostas limitadas a 8 MB (JSON) e 1 MB (imagem).
+- **Descompressão limitada:** PNG até 512×512, com zlib limitado ao tamanho da imagem; blocos de CSO limitados a um bloco. Arquivos montados para "explodir" na descompressão não esgotam a memória.
+- **CI:** `actions/checkout` e `actions/upload-artifact` fixados por commit, não por tag.
+
+**Fica para o M6, no PSP:** o gerenciador vai precisar de um token próprio para sincronizar pelo Wi-Fi. A proposta é cifrá-lo (AES-GCM do mbedTLS) com uma chave derivada do OpenPSID do console (`sceOpenPSIDGetOpenPSID`, pspsdk `src/openpsid/pspopenpsid.h:24`), para que o arquivo copiado para outro PSP ou PC não sirva. A Web API Key, hoje em texto no `PROFILE.BIN`, entra na mesma cifra. Cada aparelho (PC e PSP) faz o próprio login.
+
+**Limites que não dá para eliminar:** um PSP com CFW não tem área protegida: quem tiver o console desbloqueado nas mãos consegue extrair o que estiver nele. A defesa real para isso é trocar a senha do RA, que invalida o token.

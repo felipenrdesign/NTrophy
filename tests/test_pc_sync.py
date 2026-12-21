@@ -31,6 +31,7 @@ import ntfiles  # noqa: E402
 import pngsmall  # noqa: E402
 import pspgame  # noqa: E402
 import raapi  # noqa: E402
+import credentials  # noqa: E402
 import sync  # noqa: E402
 
 RC_HASH_CLI = NT_MERGE_CLI = None
@@ -367,18 +368,24 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         st = FakeRA.state
         if self.path.startswith("/Badge/"):
+            st["badges"] = st.get("badges", 0) + 1   # antes de responder: sem corrida com o teste
             body = png(4, 4, 2, [bytes([1, 2, 3] * 4)] * 4)
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            st["badges"] = st.get("badges", 0) + 1
         else:
             self.send_response(404)
             self.end_headers()
 
     def do_POST(self):
         st = FakeRA.state
+        if st.get("redirect"):
+            self.send_response(302)
+            self.send_header("Location", "http://evil.example/steal")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         n = int(self.headers.get("Content-Length", 0))
         q = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode()).items()}
         st.setdefault("requests", []).append(q)
@@ -439,9 +446,12 @@ class SyncTest(unittest.TestCase):
             f.write(iso)
         FakeRA.state = {"hash": hashlib.md5(param + b"EBOOT" * 1000).hexdigest()}
         self.client = raapi.RAClient(host=self.url, image_host=self.url, timeout=5, sleep=lambda s: None)
+        self.home = tempfile.mkdtemp()
+        self.cred = os.path.join(self.home, "credenciais.json")
 
     def tearDown(self):
         shutil.rmtree(self.root)
+        shutil.rmtree(self.home)
 
     def run_cli(self, *args):
         import importlib.util
@@ -451,7 +461,7 @@ class SyncTest(unittest.TestCase):
         cli.loader.exec_module(mod)
         out = io.StringIO()
         with redirect_stdout(out):
-            code = mod.main([self.root] + list(args), client=self.client)
+            code = mod.main([self.root] + list(args) + ["--credenciais", self.cred], client=self.client)
         return code, out.getvalue()
 
     def test_full_flow(self):
@@ -460,10 +470,12 @@ class SyncTest(unittest.TestCase):
         with self.assertRaises(raapi.RAError) as e:
             self.client.login("felipe", password="errada")
         self.assertEqual(e.exception.code, "invalid_credentials")
+        # Token antigo no cartão (versão anterior do pc_sync): apagado na primeira execução.
+        ntfiles.write_profile(stick, {"user": "Felipe", "token": "tok123"})
         self.client.login("felipe", password="senha")
-        ntfiles.write_profile(stick, {"user": self.client.user, "token": self.client.token})
-        with open(os.path.join(stick.save, "PROFILE.BIN"), "rb") as f:
-            self.assertNotIn(b"senha", f.read())
+        credentials.save(self.client.user, self.client.token, self.cred)
+        if os.name == "posix":
+            self.assertEqual(os.stat(self.cred).st_mode & 0o777, 0o600)
 
         # Journal do plugin com 5 troféus: 1 normal, 2 com relógio suspeito, 3 removido,
         # 4 já no site, 5 com cheat; e a Platina (nunca enviada).
@@ -481,6 +493,10 @@ class SyncTest(unittest.TestCase):
         # Sem --enviar: incorpora e baixa o conjunto, mas não manda nada.
         code, out = self.run_cli("sincronizar")
         self.assertEqual(code, 0, out)
+        self.assertIn("token antigo", out)
+        card = read(os.path.join(stick.save, "PROFILE.BIN"))
+        self.assertNotIn(b"tok123", card)
+        self.assertNotIn(b"senha", card)
         self.assertNotIn("awarded", FakeRA.state)
         self.assertIn("Nada foi enviado", out)
         with open(os.path.join(stick.common, "sets", "3195.set"), encoding="utf-8") as f:
@@ -511,15 +527,27 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(recs[5].flags & ntfiles.ASSISTED and not recs[5].flags & ntfiles.SYNCED)
         self.assertFalse(recs[0].flags & ntfiles.SYNCED)
 
+        # Nenhum arquivo do cartão tem o token.
+        for base, _d, files in os.walk(self.root):
+            for name in files:
+                self.assertNotIn(b"tok123", read(os.path.join(base, name)), name)
+
         # De novo: nada para enviar (idempotente).
         FakeRA.state["awarded"] = []
         code, out = self.run_cli("sincronizar", "--enviar")
         self.assertEqual(FakeRA.state["awarded"], [])
         self.assertIn("Enviados: 0", out)
 
+        # sair: apaga o token do PC.
+        code, out = self.run_cli("sair")
+        self.assertFalse(os.path.exists(self.cred))
+        code, out = self.run_cli("sincronizar")
+        self.assertEqual(code, 1)
+        self.assertIn("Sem login", out)
+
     def test_expired_token_keeps_pending(self):
         stick = ntfiles.Stick(self.root)
-        ntfiles.write_profile(stick, {"user": "felipe", "token": "velho"})
+        credentials.save("felipe", "velho", self.cred)
         os.makedirs(stick.common)
         with open(os.path.join(stick.common, "journal.bin"), "wb") as f:
             f.write(session(1, 3195, 100, 0) + trophy(3195, 1, 110, 1, 5, 0, 0, 10_000_000))
@@ -538,6 +566,31 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(res.sent, 0)
         self.assertEqual(res.kept, 5)
         self.assertIn("sem conexão", res.stopped)
+
+    def test_https_only_and_no_redirect(self):
+        with self.assertRaises(ValueError):
+            raapi.RAClient(host="http://retroachievements.org")
+        with self.assertRaises(ValueError):
+            raapi.RAClient(image_host="http://media.retroachievements.org")
+        raapi.RAClient()   # padrão: HTTPS
+        FakeRA.state["redirect"] = True
+        self.client.user, self.client.token = "felipe", "tok123"
+        with self.assertRaises(raapi.NetError) as e:
+            self.client.unlocks(1)
+        self.assertIn("redirecionar", str(e.exception))
+
+    def test_big_and_bad_images(self):
+        with self.assertRaises(pngsmall.PngError):
+            pngsmall.decode(png(2000, 1, 2, [b"\0" * 6000]))
+        bomb = png(64, 64, 2, [bytes(192)] * 64)
+        # IDAT que descomprime muito mais do que a imagem precisa: só o necessário é lido.
+        def chunk(t, b):
+            return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+        big = zlib.compress(b"\0" * (50 * 1024 * 1024))
+        bomb = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", big) + chunk(b"IEND", b""))
+        w, h, rgba = pngsmall.decode(bomb)
+        self.assertEqual(len(rgba), 64 * 64 * 4)
 
     def test_seconds_since(self):
         t = ntfiles.Trophy(1, 1, 1000)
