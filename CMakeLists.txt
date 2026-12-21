@@ -43,5 +43,6 @@ else()
 
     enable_testing()
     add_subdirectory(core)
+    add_subdirectory(tools/gen_font)
     add_subdirectory(tests)
 endif()
