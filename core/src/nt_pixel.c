@@ -116,6 +116,54 @@ int nt_canvas_blend_marked(const nt_canvas_t *cv, int x, int y,
 
     const int fmt = cv->fmt;
     int changed = 0;
+
+    /* Caminho rápido de 8888, com o mesmo arredondamento de nt_canvas_blend. */
+    if (fmt == NT_PF_8888 && ((uintptr_t)img->px & 3u) == 0) {
+        for (int py = y0; py < y1; py++) {
+            const uint32_t *s = (const uint32_t *)img->px
+                                + (size_t)(py - y) * (size_t)img->w + (size_t)(x0 - x);
+            uint32_t *d = (uint32_t *)cv->base + (size_t)py * (size_t)cv->stride + (size_t)x0;
+            int my = py - mk->box_y;
+            int row_in_box = my >= 0 && my < mk->box_h;
+            uint16_t *mrow = row_in_box ? &mk->marks[(size_t)my * (size_t)mk->box_w] : NULL;
+            for (int px = x0; px < x1; px++, s++, d++) {
+                uint32_t sp = *s;
+                if ((sp >> 24) == 0)
+                    continue;
+                int mx = px - mk->box_x;
+                uint16_t *m = (mrow != NULL && mx >= 0 && mx < mk->box_w) ? &mrow[mx] : NULL;
+                uint32_t dp = *d;
+                if (m != NULL && *m == mark_of(dp))
+                    continue;
+                if (opacity != NT_OPACITY_MAX) {
+                    uint32_t rb = (((sp & 0x00FF00FFu) * opacity) >> 8) & 0x00FF00FFu;
+                    uint32_t ag = ((((sp >> 8) & 0x00FF00FFu) * opacity) >> 8) & 0x00FF00FFu;
+                    sp = rb | (ag << 8);
+                }
+                uint32_t sa = sp >> 24;
+                if (sa == 0)
+                    continue;
+                uint32_t out;
+                if (sa == 255) {
+                    out = (sp & 0x00FFFFFFu) | (dp & 0xFF000000u);
+                } else {
+                    uint32_t inv = 255u - sa;
+                    uint32_t rb = (dp & 0x00FF00FFu) * inv + 0x00800080u;
+                    rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+                    uint32_t g = ((dp >> 8) & 0xFFu) * inv + 0x80u;
+                    g = ((g + (g >> 8)) >> 8) & 0xFFu;
+                    out = (rb + (sp & 0x00FF00FFu)) | ((g + ((sp >> 8) & 0xFFu)) << 8)
+                          | (dp & 0xFF000000u);
+                }
+                *d = out;
+                if (m != NULL)
+                    *m = mark_of(out);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
     for (int py = y0; py < y1; py++) {
         const uint8_t *s = img->px + ((size_t)(py - y) * (size_t)img->w + (size_t)(x0 - x)) * 4u;
         size_t row = (size_t)py * (size_t)cv->stride;
