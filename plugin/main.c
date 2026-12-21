@@ -298,33 +298,27 @@ static int nt_main(SceSize args, void *argp)
 
         watch_framebuffers();
 
-        /* Diagnóstico do primeiro envio pelo GE (D-025). */
-        if (g_ge_gate == 1) {
-            nt_line_t l;
-            nt_line_start(&l);
-            nt_line_str(&l, "ge: vou enviar a primeira lista");
-            nt_log_write(&l);
-            g_ge_gate = 2;
-        }
-        if (!ge_logged_result && g_ge_first_result != 0) {
-            nt_line_t l;
-            nt_line_start(&l);
-            if (g_ge_first_result < 0) {
-                nt_line_str(&l, "ge: primeira lista recusada ");
-                nt_line_hex(&l, (uint32_t)g_ge_first_result);
-            } else {
-                nt_line_str(&l, "ge: primeira lista aceita, qid ");
-                nt_line_uint(&l, (uint32_t)(g_ge_first_result - 1));
+        /* Diagnóstico do GE em passos (D-026): grava antes de liberar. */
+        {
+            int st = g_ge_step;
+            const char *msg = 0;
+            if (st == NT_GE_STEP_NOOP_ASK) { msg = "ge: passo 1, vou enviar lista vazia"; g_ge_step = NT_GE_STEP_NOOP_GO; }
+            else if (st == NT_GE_STEP_NOOP_DONE) { msg = "ge: passo 1 ok, lista vazia terminou; passo 2, vou enviar o desenho"; g_ge_step = NT_GE_STEP_DRAW_GO; }
+            else if (st == NT_GE_STEP_DRAW_DONE && !ge_logged_done) { msg = "ge: passo 2 ok, desenho terminou"; ge_logged_done = 1; }
+            else if (st == NT_GE_STEP_FAILED && !ge_logged_result) {
+                nt_line_t l;
+                nt_line_start(&l);
+                nt_line_str(&l, "ge: envio recusado ");
+                nt_line_hex(&l, (uint32_t)g_ge_result);
+                nt_log_write(&l);
+                ge_logged_result = 1;
             }
-            nt_log_write(&l);
-            ge_logged_result = 1;
-        }
-        if (!ge_logged_done && g_ge_first_done) {
-            nt_line_t l;
-            nt_line_start(&l);
-            nt_line_str(&l, "ge: primeira lista terminou");
-            nt_log_write(&l);
-            ge_logged_done = 1;
+            if (msg != 0) {
+                nt_line_t l;
+                nt_line_start(&l);
+                nt_line_str(&l, msg);
+                nt_log_write(&l);
+            }
         }
         nt_overlay_service(&g_overlay, sceKernelGetSystemTimeLow());
 

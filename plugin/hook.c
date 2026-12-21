@@ -451,6 +451,30 @@ static void hud_frame(void)
     g_draw_busy = 0;
 }
 
+/*
+ * Modo 7 (GPU), na thread do plugin: depois do vblank, a cada 1 ms, se o
+ * GE está parado, tenta enviar a lista (que só sai se o jogo apagou o popup
+ * ou se a animação mudou).
+ */
+static void gpu_frame(void)
+{
+    const nt_overlay_t *ov = g_ov;
+    sceDisplayWaitVblankStart();
+    unsigned vc = sceDisplayGetVcount();
+    do {
+        if (g_stopping || ov == 0 || !ov->active)
+            return;
+        g_draw_busy = 1;
+        if (!g_stopping && sceGeDrawSync(1) == PSP_GE_LIST_DONE) {
+            nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
+            if (f.visible)
+                nt_ge_try_draw(ov, &f);
+        }
+        g_draw_busy = 0;
+        sceKernelDelayThread(1000);
+    } while (sceDisplayGetVcount() == vc);
+}
+
 static void update_auto_swap(void)
 {
     static uint32_t last_t, last_calls;
@@ -482,6 +506,10 @@ int nt_vblank_thread(SceSize args, void *argp)
         was_active = (ov != 0 && ov->active);
         if (ov != 0 && ov->active && hud_active()) {
             hud_frame();
+            continue;
+        }
+        if (ov != 0 && ov->active && gpu_active()) {
+            gpu_frame();
             continue;
         }
         if (ov == 0 || !ov->active || !vblank_active()) {
@@ -528,19 +556,6 @@ static void after_ge_sync(void)
     g_sync_calls++;
     if (g_stopping || ov == 0 || !ov->active || g_ge_end_busy)
         return;
-    if (gpu_active()) {
-        g_ge_end_busy = 1;
-        unsigned int k1 = pspSdkSetK1(0);
-        /* Só com o GE parado: o quadro do jogo terminou. */
-        if (!g_stopping && sceGeDrawSync(1) == PSP_GE_LIST_DONE) {
-            nt_overlay_frame_t f = nt_overlay_frame(ov, sceKernelGetSystemTimeLow());
-            if (f.visible)
-                nt_ge_try_draw(ov, &f);
-        }
-        pspSdkSetK1(k1);
-        g_ge_end_busy = 0;
-        return;
-    }
     if (!ge_end_active())
         return;
     g_ge_end_busy = 1;

@@ -24,10 +24,15 @@ typedef struct {
 
 extern nt_ge_stats_t g_ge_stats;
 
-/* Diagnóstico do primeiro envio (D-025). gate: 0 nada, 1 pedido, 2 liberado. */
-extern volatile int g_ge_gate;
-extern volatile int g_ge_first_result;   /* 0 = ainda não; < 0 erro; qid + 1 */
-extern volatile int g_ge_first_done;     /* 1 quando a primeira lista terminou */
+/* Diagnóstico em passos (D-026). ASK: pede log; GO: liberado; SENT; DONE. */
+enum {
+    NT_GE_STEP_IDLE = 0,
+    NT_GE_STEP_NOOP_ASK, NT_GE_STEP_NOOP_GO, NT_GE_STEP_NOOP_SENT, NT_GE_STEP_NOOP_DONE,
+    NT_GE_STEP_DRAW_ASK, NT_GE_STEP_DRAW_GO, NT_GE_STEP_DRAW_SENT, NT_GE_STEP_DRAW_DONE,
+    NT_GE_STEP_FAILED
+};
+extern volatile int g_ge_step;
+extern volatile int g_ge_result;   /* retorno do último sceGeListEnQueue do passo */
 
 /* Registra os callbacks do GE. Chamar uma vez, da thread do plugin. */
 int nt_ge_init(void);
