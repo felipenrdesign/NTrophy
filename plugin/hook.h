@@ -8,6 +8,7 @@
 
 /* Estatísticas do desenho, escritas pelo hook e lidas pela thread. */
 typedef struct {
+    volatile uint32_t calls;      /* todas as chamadas do jogo, com ou sem popup */
     volatile uint32_t frames;     /* quadros com popup desenhado */
     volatile uint32_t sum_us;
     volatile uint32_t max_us;
@@ -15,6 +16,7 @@ typedef struct {
     volatile uint32_t last_addr;
     volatile uint32_t last_stride;
     volatile uint32_t last_fmt;
+    volatile uint32_t last_sync;
 } nt_draw_stats_t;
 
 extern nt_draw_stats_t g_draw_stats;
@@ -25,7 +27,7 @@ extern nt_draw_stats_t g_draw_stats;
  */
 int nt_hook_install(const nt_overlay_t *ov);
 
-/* Zera as estatísticas (thread do plugin). */
+/* Zera as estatísticas de desenho, menos calls e last_* (thread do plugin). */
 void nt_hook_reset_stats(void);
 
 #endif /* NT_PLUGIN_HOOK_H */

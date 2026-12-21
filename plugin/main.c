@@ -80,12 +80,62 @@ static void push_test(int i)
     nt_log_write(&l);
 }
 
+/*
+ * Diagnóstico (M1): registra cada combinação nova de framebuffer que o jogo
+ * usa (endereço, stride, formato, sync). Jogos com troca de buffer mostram
+ * 2 ou 3 endereços; uma mudança entre menu e jogo aparece aqui.
+ */
+#define NT_FB_SEEN_MAX 12
+static uint32_t g_seen[NT_FB_SEEN_MAX][4];
+static int g_seen_count;
+static int g_seen_full_logged;
+
+static void watch_framebuffers(void)
+{
+    uint32_t cur[4] = { g_draw_stats.last_addr, g_draw_stats.last_stride,
+                        g_draw_stats.last_fmt, g_draw_stats.last_sync };
+    if (g_draw_stats.calls == 0)
+        return;
+    for (int i = 0; i < g_seen_count; i++)
+        if (g_seen[i][0] == cur[0] && g_seen[i][1] == cur[1]
+            && g_seen[i][2] == cur[2] && g_seen[i][3] == cur[3])
+            return;
+    nt_line_t l;
+    nt_line_start(&l);
+    if (g_seen_count >= NT_FB_SEEN_MAX) {
+        if (!g_seen_full_logged) {
+            nt_line_str(&l, "fb: mais de 12 combinacoes, parei de registrar");
+            nt_log_write(&l);
+            g_seen_full_logged = 1;
+        }
+        return;
+    }
+    for (int k = 0; k < 4; k++)
+        g_seen[g_seen_count][k] = cur[k];
+    g_seen_count++;
+    nt_line_str(&l, "fb novo: ");
+    nt_line_hex(&l, cur[0]);
+    nt_line_str(&l, " stride ");
+    nt_line_uint(&l, cur[1]);
+    nt_line_str(&l, " formato ");
+    nt_line_uint(&l, cur[2]);
+    nt_line_str(&l, " sync ");
+    nt_line_uint(&l, cur[3]);
+    nt_line_str(&l, ", chamadas ate agora ");
+    nt_line_uint(&l, g_draw_stats.calls);
+    nt_log_write(&l);
+}
+
+static uint32_t g_calls_at_start;
+
 static void log_stats(void)
 {
     nt_draw_stats_t s = g_draw_stats;
     nt_line_t l;
     nt_line_start(&l);
-    nt_line_str(&l, "popup: quadros ");
+    nt_line_str(&l, "popup: chamadas do jogo ");
+    nt_line_uint(&l, s.calls - g_calls_at_start);
+    nt_line_str(&l, ", quadros desenhados ");
     nt_line_uint(&l, s.frames);
     nt_line_str(&l, ", media ");
     nt_line_uint(&l, s.frames ? s.sum_us / s.frames : 0);
@@ -144,6 +194,7 @@ static int nt_main(SceSize args, void *argp)
         }
         prev_buttons = buttons;
 
+        watch_framebuffers();
         nt_overlay_service(&g_overlay, sceKernelGetSystemTimeLow());
 
         /* Popup terminou: registra o custo do desenho. */
@@ -151,8 +202,10 @@ static int nt_main(SceSize args, void *argp)
             log_stats();
             nt_hook_reset_stats();
         }
-        if (!was_active && g_overlay.active)
+        if (!was_active && g_overlay.active) {
             nt_hook_reset_stats();
+            g_calls_at_start = g_draw_stats.calls;
+        }
         was_active = g_overlay.active;
 
         sceKernelDelayThread(NT_TICK_US);
