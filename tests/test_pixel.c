@@ -91,6 +91,45 @@ int main(void)
     NT_CHECK_EQ_U32(fb32[3 * 8 + 5], 0x00FFFFFFu);
     NT_CHECK_EQ_U32(fb32[3 * 8 + 6], 0);   /* coluna além de width, dentro do stride */
 
+    /* Caminho rápido de 8888 (imagem alinhada) igual ao caminho geral (desalinhada). */
+    {
+        enum { IW = 13, IH = 7, CW = 20, CH = 10 };
+        static uint32_t raw32[IW * IH], rawu32[IW * IH + 2];
+        uint8_t *raw = (uint8_t *)raw32;
+        static uint32_t fa[CW * CH], fb2[CW * CH];
+        uint8_t *aligned = raw;                 /* alinhado a 4 */
+        uint8_t *unaligned = (uint8_t *)rawu32 + 1;
+        uint32_t x = 12345u;
+        int bad = 0;
+        for (int round = 0; round < 200; round++) {
+            uint8_t tmp[IW * IH * 4];
+            for (int i = 0; i < IW * IH; i++) {
+                x = x * 1664525u + 1013904223u;
+                uint8_t a = (uint8_t)(x >> 24);
+                if ((round & 3) == 0) a = (i & 1) ? 255 : 0;
+                tmp[i * 4 + 3] = a;
+                for (int ch = 0; ch < 3; ch++) {
+                    x = x * 1664525u + 1013904223u;
+                    tmp[i * 4 + ch] = (uint8_t)nt_mul255(x >> 24, a);   /* pré-multiplicado */
+                }
+            }
+            for (int i = 0; i < CW * CH; i++) {
+                x = x * 1664525u + 1013904223u;
+                fa[i] = fb2[i] = x;
+            }
+            unsigned op = (round % 5 == 0) ? 256u : (x >> 23) % 257u;
+            int ox = (int)((x >> 8) % 16) - 4, oy = (int)((x >> 16) % 8) - 2;
+            memcpy(aligned, tmp, sizeof tmp);
+            memmove(unaligned, tmp, sizeof tmp);
+            nt_image_t ia = { aligned, IW, IH }, iu = { unaligned, IW, IH };
+            nt_canvas_t ca = { fa, CW, CH, CW, NT_PF_8888 }, cb = { fb2, CW, CH, CW, NT_PF_8888 };
+            int na = nt_canvas_blend(&ca, ox, oy, &ia, op);
+            int nb = nt_canvas_blend(&cb, ox, oy, &iu, op);
+            if (na != nb || memcmp(fa, fb2, sizeof fa) != 0) bad++;
+        }
+        NT_CHECK(bad == 0);
+    }
+
     /* Entradas inválidas. */
     nt_canvas_t bad = { fb32, 6, 4, 8, 7 };
     NT_CHECK(nt_canvas_blend(&bad, 0, 0, &img, 256) == -1);

@@ -109,6 +109,47 @@ int nt_canvas_blend(const nt_canvas_t *cv, int x, int y,
 
     const int fmt = cv->fmt;
     int changed = 0;
+
+    /*
+     * Caminho rápido para 8888 com a imagem alinhada a 4 bytes: a imagem
+     * RGBA na memória já é 0xAABBGGRR, o mesmo layout do framebuffer, e a
+     * mistura trata dois canais por multiplicação. Mesmo arredondamento do
+     * caminho geral (nt_mul255), então o resultado é idêntico. Como a imagem
+     * é pré-multiplicada (canal <= alfa), a soma nunca passa de 255.
+     */
+    if (fmt == NT_PF_8888 && ((uintptr_t)img->px & 3u) == 0) {
+        for (int py = y0; py < y1; py++) {
+            const uint32_t *s = (const uint32_t *)img->px
+                                + (size_t)(py - y) * (size_t)img->w + (size_t)(x0 - x);
+            uint32_t *d = (uint32_t *)cv->base + (size_t)py * (size_t)cv->stride + (size_t)x0;
+            for (int px = x0; px < x1; px++, s++, d++) {
+                uint32_t sp = *s;
+                if (opacity != NT_OPACITY_MAX) {
+                    uint32_t rb = (((sp & 0x00FF00FFu) * opacity) >> 8) & 0x00FF00FFu;
+                    uint32_t ag = ((((sp >> 8) & 0x00FF00FFu) * opacity) >> 8) & 0x00FF00FFu;
+                    sp = rb | (ag << 8);
+                }
+                uint32_t sa = sp >> 24;
+                if (sa == 0)
+                    continue;
+                uint32_t dp = *d;
+                if (sa == 255) {
+                    *d = (sp & 0x00FFFFFFu) | (dp & 0xFF000000u);
+                } else {
+                    uint32_t inv = 255u - sa;
+                    uint32_t rb = (dp & 0x00FF00FFu) * inv + 0x00800080u;
+                    rb = ((rb + ((rb >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+                    uint32_t g = ((dp >> 8) & 0xFFu) * inv + 0x80u;
+                    g = ((g + (g >> 8)) >> 8) & 0xFFu;
+                    *d = (rb + (sp & 0x00FF00FFu)) | ((g + ((sp >> 8) & 0xFFu)) << 8)
+                         | (dp & 0xFF000000u);
+                }
+                changed++;
+            }
+        }
+        return changed;
+    }
+
     for (int py = y0; py < y1; py++) {
         const uint8_t *s = img->px + ((size_t)(py - y) * (size_t)img->w + (size_t)(x0 - x)) * 4u;
         size_t row = (size_t)py * (size_t)cv->stride;
