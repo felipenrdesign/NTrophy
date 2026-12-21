@@ -209,3 +209,13 @@ O modo GPU envia ao GE uma lista própria, logo depois de o jogo esperar o GE (`
 - Para não misturar duas vezes no mesmo quadro, a lista só é enviada de novo se a anterior terminou e se o jogo apagou os pixels de controle (até 16 pixels opacos e claros do popup, lidos pelo espelho sem cache). Na animação de entrada e saída, sempre envia.
 
 No modo automático: troca de buffer → vblank pela CPU (GTA VCS); buffer único com 10 ou mais esperas pelo GE em 500 ms → GPU (Midnight Club); senão → HUD pela CPU.
+
+## D-025 · Midnight Club trava com o desenho pelo GE (M1)
+
+No primeiro teste do modo GPU (D-024), o Midnight Club travou e o PSP reiniciou. Ainda não há log que mostre em que passo.
+
+Mudanças, para achar a causa sem travar o uso normal:
+
+- O modo automático voltou a usar o modo HUD em jogos de buffer único (D-022). O desenho pelo GE só roda no modo 7, escolhido à mão com L + R + cima.
+- O plugin registra callbacks vazios com `sceGeSetCallback` e usa esse cbid na lista, em vez de -1. No PPSSPP o -1 vale "sem callback", mas no hardware isso não foi confirmado.
+- Antes do primeiro envio da sessão, a thread do plugin grava "ge: vou enviar a primeira lista"; depois, "aceita" ou "recusada" e "terminou". Se travar, a última linha do log diz o passo: no envio, na execução da lista ou depois dela.
