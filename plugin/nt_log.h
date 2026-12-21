@@ -25,6 +25,9 @@ void nt_line_hex(nt_line_t *l, uint32_t v);
  * passar de NT_LOG_MAX_BYTES. Retorna 0 se o log está gravável. */
 int nt_log_open(int model);
 
+/* Dispositivo escolhido ("ms0:" ou "ef0:"). */
+const char *nt_log_dev(void);
+
 /* Acrescenta a linha com \r\n. Abre e fecha o arquivo a cada chamada. */
 void nt_log_write(nt_line_t *l);
 

@@ -1,0 +1,486 @@
+/*
+ * Detecção de conquistas no PSP (ESPECIFICACAO.md, seção 6; M3).
+ *
+ * Referências (pspsdk 9ca69fab, ARK-4 7c03c373, rcheevos v12.5.0):
+ *  - sctrlGetInitPARAM(nome, tipo, tamanho, buffer): ARK-4
+ *    common/include/systemctrl.h:138; SystemCtrlForKernel 0xFCE44FB8
+ *    (libs/SystemCtrlForKernel/SystemCtrlForKernel.S:144). O ARK lê o
+ *    DISC_ID assim em core/systemctrl/src/gameinfo.c:54.
+ *  - disc0:/UMD_DATA.BIN, alternativa para o serial: ARK-4
+ *    core/systemctrl/src/gameinfo.c:32-46.
+ *  - sceKernelFindModuleByName: pspsdk src/kernel/psploadcore.h:617,
+ *    LoadCoreForKernel 0xCF8A41B1, remapeado (nid_660_data.c:154).
+ *  - sceRtcGetCurrentClockLocalTime e sceRtcGetTime_t: pspsdk
+ *    src/rtc/psprtc.h:63,237, sceRtc_driver 0xE7C27D1B e 0x27C4594C,
+ *    remapeados (nid_660_data.c:638,645). O firmware grava um time_t de 32
+ *    bits; o plugin passa um u64 zerado e lê os 4 bytes baixos.
+ *  - sceKernelGetSystemTimeWide: pspsdk src/user/pspthreadman.h:1598,
+ *    ThreadManForKernel 0x82BC5777 (src/kernel/ThreadManForKernel.S:246)
+ *  - sceIoRead e sceIoLseek32: pspsdk src/user/pspiofilemgr.h,
+ *    IoFileMgrForKernel (src/kernel/IoFileMgrForKernel.S)
+ *  - Mapa de memória do RA para o PSP: rcheevos
+ *    src/rcheevos/consoleinfo.c:826-831 (docs/DECISOES.md, D-002).
+ */
+#include "ach_psp.h"
+
+#include <pspkernel.h>
+#include <pspiofilemgr.h>
+#include <psploadcore.h>
+#include <psprtc.h>
+#include <pspthreadman.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "nt_log.h"
+#include "rc_alloc.h"
+#include "nt/nt_ach.h"
+#include "nt/nt_journal.h"
+#include "nt/nt_store.h"
+
+int sctrlGetInitPARAM(const char *paramName, u16 *paramType, u32 *paramLength, void *paramBuffer);
+
+#define NT_SET_FILE_LIMIT     (128 * 1024)
+#define NT_JOURNAL_READ_LIMIT (256 * 1024)
+#define NT_ACH_CAP_LIMIT      1024
+
+static const char *g_dev = "ms0:";
+static uint32_t g_ram_size = NT_PSP_RAM_64MB;
+static nt_overlay_t *g_ov;
+static nt_ach_engine_t g_engine;
+static int g_active;
+static uint32_t g_session_id;
+static int g_session_written;
+static uint32_t g_session_flags;
+static uint32_t g_game_id;
+
+/* Custo da avaliação. */
+static uint32_t g_eval_frames, g_eval_sum, g_eval_max, g_eval_last_log;
+
+const char *nt_dev(void)
+{
+    return g_dev;
+}
+
+/* ------------------------------------------------------------ utilidades */
+
+static void path(char *out, size_t cap, const char *a, const char *b, const char *c)
+{
+    size_t n = 0;
+    const char *parts[3] = { a, b, c };
+    for (int k = 0; k < 3; k++)
+        for (const char *s = parts[k]; s != NULL && *s != '\0' && n + 1 < cap; s++)
+            out[n++] = *s;
+    out[n] = '\0';
+}
+
+static void logs(const char *a, const char *b)
+{
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, a);
+    if (b != NULL)
+        nt_line_str(&l, b);
+    nt_log_write(&l);
+}
+
+static void logu(const char *a, uint32_t v, const char *b)
+{
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, a);
+    nt_line_uint(&l, v);
+    if (b != NULL)
+        nt_line_str(&l, b);
+    nt_log_write(&l);
+}
+
+/* Lê o arquivo inteiro num bloco do heap, com 1 byte a mais para o terminador. */
+static char *read_all(const char *p, size_t limit, size_t *len)
+{
+    SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
+    if (fd < 0)
+        return NULL;
+    int size = sceIoLseek32(fd, 0, PSP_SEEK_END);
+    sceIoLseek32(fd, 0, PSP_SEEK_SET);
+    if (size < 0 || (size_t)size > limit) {
+        sceIoClose(fd);
+        return NULL;
+    }
+    char *buf = malloc((size_t)size + 1);
+    if (buf == NULL) {
+        sceIoClose(fd);
+        return NULL;
+    }
+    int got = size > 0 ? sceIoRead(fd, buf, (SceSize)size) : 0;
+    sceIoClose(fd);
+    if (got != size) {
+        free(buf);
+        return NULL;
+    }
+    buf[size] = '\0';
+    *len = (size_t)size;
+    return buf;
+}
+
+/* Segundos do RTC (hora local); 0 se falhar. */
+static uint64_t rtc_now(void)
+{
+    ScePspDateTime t;
+    uint64_t v = 0;
+    if (sceRtcGetCurrentClockLocalTime(&t) < 0)
+        return 0;
+    if (sceRtcGetTime_t(&t, (time_t *)&v) < 0)
+        return 0;
+    return v & 0xFFFFFFFFull;
+}
+
+static uint64_t mono_now(void)
+{
+    return (uint64_t)sceKernelGetSystemTimeWide();
+}
+
+/* --------------------------------------------------------------- journal */
+
+static void journal_append(const uint8_t *data, size_t len)
+{
+    char p[96];
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/journal.bin", NULL);
+    SceUID fd = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    if (fd < 0) {
+        logs("journal: nao abriu ", p);
+        return;
+    }
+    int w = sceIoWrite(fd, data, (SceSize)len);
+    sceIoClose(fd);
+    if (w != (int)len)
+        logs("journal: escrita incompleta (Memory Stick cheio?)", NULL);
+}
+
+static void write_session(void)
+{
+    if (g_session_written)
+        return;
+    nt_je_session_t s;
+    s.session_id = g_session_id;
+    s.game_id = g_game_id;
+    s.rtc = rtc_now();
+    s.mono_us = mono_now();
+    s.flags = g_session_flags;
+    uint8_t buf[NT_JE_MAX_SIZE];
+    size_t n = nt_journal_encode_session(&s, buf, sizeof buf);
+    journal_append(buf, n);
+    g_session_written = 1;
+}
+
+static void write_trophy(uint32_t game_id, uint32_t ach_id, uint16_t points, uint8_t tier)
+{
+    write_session();
+    nt_je_trophy_t t;
+    memset(&t, 0, sizeof t);
+    t.rec.game_id = game_id;
+    t.rec.ach_id = ach_id;
+    t.rec.unlock_rtc = rtc_now();
+    t.rec.session_id = g_session_id;
+    t.rec.points = points;
+    t.rec.tier = tier;
+    t.rec.flags = (g_session_flags & NT_SF_CHEATS) ? NT_TF_ASSISTED : 0;
+    t.mono_us = mono_now();
+    uint8_t buf[NT_JE_MAX_SIZE];
+    size_t n = nt_journal_encode_trophy(&t, buf, sizeof buf);
+    journal_append(buf, n);
+}
+
+void nt_ach_test_entry(uint8_t tier, uint16_t points)
+{
+    write_trophy(0, (uint32_t)mono_now(), points, tier);
+}
+
+/* ---------------------------------------------------------------- cheats */
+
+/*
+ * Nomes de módulo de plugins de cheat conhecidos. A confirmar no hardware:
+ * o log registra qual foi encontrado (D-030).
+ */
+static const char *const k_cheat_modules[] = {
+    "CWCheat", "cwcheat", "CWCHEAT", "TempAR", "TempAR_Lite", "nitePR",
+    "MKULTRA", "CheatMaster", "PSPCheat", "Cheat_Plugin"
+};
+
+static void detect_cheats(void)
+{
+    for (unsigned i = 0; i < sizeof k_cheat_modules / sizeof k_cheat_modules[0]; i++) {
+        if (sceKernelFindModuleByName(k_cheat_modules[i]) != NULL) {
+            g_session_flags |= NT_SF_CHEATS;
+            logs("rc: modulo de cheats carregado: ", k_cheat_modules[i]);
+            logs("rc: desbloqueios desta sessao ficam marcados como assistidos", NULL);
+            return;
+        }
+    }
+}
+
+/* --------------------------------------------------------- jogo e serial */
+
+static int game_serial(char out[NT_SERIAL_MAX])
+{
+    char raw[32];
+    u32 n = sizeof raw - 1;
+    memset(raw, 0, sizeof raw);
+    if (sctrlGetInitPARAM("DISC_ID", NULL, &n, raw) >= 0 && raw[0] != '\0') {
+        nt_serial_normalize(raw, out);
+        return 0;
+    }
+    SceUID fd = sceIoOpen("disc0:/UMD_DATA.BIN", PSP_O_RDONLY, 0);
+    if (fd >= 0) {
+        memset(raw, 0, sizeof raw);
+        sceIoRead(fd, raw, 10);   /* "ULUS-10160" */
+        sceIoClose(fd);
+        nt_serial_normalize(raw, out);
+        return out[0] != '\0' ? 0 : -1;
+    }
+    return -1;
+}
+
+/* ----------------------------------------------------------- callbacks */
+
+static uint32_t peek(void *user, uint32_t addr, uint32_t n)
+{
+    (void)user;
+    if (nt_ra_addr_ok(addr, n, g_ram_size) != 0)
+        return 0;
+    const volatile uint8_t *p = (const volatile uint8_t *)(NT_PSP_RAM_BASE + addr);
+    uint32_t v = 0;
+    for (uint32_t i = 0; i < n; i++)
+        v |= (uint32_t)p[i] << (8 * i);
+    return v;
+}
+
+/* Ícone 36x36 RGBA de icons/<badge>.raw (gerado pelo gerenciador). */
+static int load_icon(void *user, const char *badge, uint8_t *rgba)
+{
+    (void)user;
+    char p[96];
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/icons/", badge);
+    size_t n = strlen(p);
+    if (n + 5 >= sizeof p)
+        return -1;
+    memcpy(p + n, ".raw", 5);
+    SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
+    if (fd < 0)
+        return -1;
+    int got = sceIoRead(fd, rgba, NT_ICON_BYTES);
+    sceIoClose(fd);
+    return got == NT_ICON_BYTES ? 0 : -1;
+}
+
+static void copy_title(char *dst, const char *src)
+{
+    size_t k = 0;
+    for (; src[k] != '\0' && k < NT_TITLE_MAX - 1; k++)
+        dst[k] = src[k];
+    dst[k] = '\0';
+}
+
+static void on_unlock(void *user, const nt_ach_engine_t *e, const nt_ach_info_t *a, int platinum)
+{
+    (void)user;
+    nt_popup_content_t c;
+    memset(&c, 0, sizeof c);
+    c.lang = NT_LANG_PT;
+    if (platinum) {
+        write_trophy(e->game.game_id, NT_ACH_PLATINUM, 0, NT_TIER_PLATINUM);
+        c.kind = NT_POPUP_PLATINUM;
+        c.tier = NT_TIER_PLATINUM;
+        copy_title(c.title, e->game.title);
+        logu("rc: PLATINA do jogo ", e->game.game_id, NULL);
+    } else {
+        write_trophy(e->game.game_id, a->id, a->points, a->tier);
+        c.kind = NT_POPUP_TROPHY;
+        c.tier = a->tier;
+        c.points = a->points;
+        copy_title(c.title, a->title);
+        size_t k = 0;
+        for (; a->badge[k] != '\0' && k < NT_BADGE_MAX - 1; k++)
+            c.badge[k] = a->badge[k];
+        nt_line_t l;
+        nt_line_start(&l);
+        nt_line_str(&l, "rc: DESBLOQUEADA ");
+        nt_line_uint(&l, a->id);
+        nt_line_str(&l, " (");
+        nt_line_uint(&l, a->points);
+        nt_line_str(&l, " pts): ");
+        nt_line_str(&l, a->title);
+        nt_log_write(&l);
+    }
+    if (g_ov != NULL && nt_overlay_push(g_ov, &c) != 0)
+        logs("rc: fila de popups cheia (o trofeu foi gravado)", NULL);
+}
+
+static void engine_log(void *user, const char *msg)
+{
+    (void)user;
+    logs(msg, NULL);
+}
+
+/* ---------------------------------------------------------------- início */
+
+/* Conta as linhas "A\t" para dimensionar a tabela. */
+static uint32_t count_achievements(const char *buf, size_t len)
+{
+    uint32_t n = 0;
+    int bol = 1;
+    for (size_t i = 0; i + 1 < len; i++) {
+        if (bol && buf[i] == 'A' && buf[i + 1] == '\t')
+            n++;
+        bol = (buf[i] == '\n');
+    }
+    return n;
+}
+
+int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
+{
+    g_dev = dev;
+    g_ov = ov;
+    g_ram_size = (model == 0) ? NT_PSP_RAM_32MB : NT_PSP_RAM_64MB;
+    g_session_id = (uint32_t)(rtc_now() ^ (mono_now() << 7) ^ 0x4E545250u);
+    ov->load_icon = load_icon;
+
+    /* Heap: 256 KB na PSP-1000, 512 KB nos outros (ESPECIFICACAO.md, seção 2). */
+    unsigned heap = (model == 0) ? 256u * 1024u : 512u * 1024u;
+    if (nt_heap_init(heap) != 0) {
+        logs("rc: heap nao criado; plugin dormente", NULL);
+        return 0;
+    }
+    detect_cheats();
+
+    char serial[NT_SERIAL_MAX];
+    if (game_serial(serial) != 0) {
+        logs("rc: serial do jogo nao encontrado; plugin dormente", NULL);
+        return 0;
+    }
+    logs("rc: jogo ", serial);
+
+    char p[128];
+    size_t len = 0;
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/index.dat", NULL);
+    char *index = read_all(p, 64 * 1024, &len);
+    if (index == NULL) {
+        logs("rc: sem index.dat; plugin dormente", NULL);
+        return 0;
+    }
+    char set_file[NT_SET_FILE_MAX];
+    int found = nt_index_lookup(index, len, serial, &g_game_id, set_file);
+    free(index);
+    if (found != 0) {
+        logs("rc: jogo fora do index.dat; plugin dormente", NULL);
+        return 0;
+    }
+
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/sets/", set_file);
+    char *set = read_all(p, NT_SET_FILE_LIMIT, &len);
+    if (set == NULL) {
+        logs("rc: .set nao encontrado ou grande demais: ", p);
+        return 0;
+    }
+    uint32_t cap = count_achievements(set, len);
+    if (cap == 0 || cap > NT_ACH_CAP_LIMIT) {
+        logu("rc: quantidade de conquistas invalida: ", cap, NULL);
+        free(set);
+        return 0;
+    }
+
+    /* Já obtidas: TROPHY.BIN (save data) e journal.bin. */
+    uint32_t *earned = malloc(cap * sizeof(uint32_t));
+    nt_ach_info_t *achs = malloc(cap * sizeof(nt_ach_info_t));
+    void *rt = calloc(1, nt_ach_runtime_size());
+    if (earned == NULL || achs == NULL || rt == NULL) {
+        logs("rc: sem memoria para o conjunto; plugin dormente", NULL);
+        free(set); free(earned); free(achs); free(rt);
+        return 0;
+    }
+    uint32_t n_earned = 0;
+    int platinum = 0;
+    size_t tl = 0, jl = 0;
+    path(p, sizeof p, g_dev, "/PSP/SAVEDATA/NTRO00001DATA/TROPHY.BIN", NULL);
+    char *tb = read_all(p, NT_TROPHY_HEADER_SIZE + 4096u * NT_TROPHY_RECORD_SIZE, &tl);
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/journal.bin", NULL);
+    char *jb = read_all(p, NT_JOURNAL_READ_LIMIT, &jl);
+    n_earned = nt_collect_earned((const uint8_t *)tb, tl, (const uint8_t *)jb, jl,
+                                 g_game_id, earned, 0, cap, &platinum);
+    free(tb);
+    free(jb);
+
+    nt_ach_init(&g_engine, rt, achs, cap, peek, on_unlock, engine_log, NULL);
+    int r = nt_ach_load(&g_engine, set, len, earned, n_earned, platinum);
+    free(set);      /* o rcheevos guardou o que precisava */
+    free(earned);
+    if (r != 0)
+        return 0;
+
+    unsigned used, peak, fails;
+    nt_heap_stats(&used, &peak, &fails);
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, "rc: conjunto ");
+    nt_line_uint(&l, g_engine.game.game_id);
+    nt_line_str(&l, " (");
+    nt_line_str(&l, g_engine.game.title);
+    nt_line_str(&l, "), conquistas ");
+    nt_line_uint(&l, g_engine.stats.loaded);
+    nt_line_str(&l, ", ja obtidas ");
+    nt_line_uint(&l, g_engine.stats.already);
+    nt_line_str(&l, ", ativas ");
+    nt_line_uint(&l, g_engine.stats.active);
+    nt_line_str(&l, ", recusadas ");
+    nt_line_uint(&l, g_engine.stats.rejected);
+    nt_line_str(&l, ", heap ");
+    nt_line_uint(&l, used / 1024);
+    nt_line_str(&l, " KB (pico ");
+    nt_line_uint(&l, peak / 1024);
+    nt_line_str(&l, " KB)");
+    nt_log_write(&l);
+
+    g_active = g_engine.stats.active > 0;
+    if (!g_active)
+        logs("rc: nada a avaliar neste jogo", NULL);
+    g_eval_last_log = sceKernelGetSystemTimeLow();
+    return g_active;
+}
+
+void nt_ach_tick(void)
+{
+    if (!g_active)
+        return;
+    uint32_t t0 = sceKernelGetSystemTimeLow();
+    nt_ach_frame(&g_engine);
+    uint32_t dt = sceKernelGetSystemTimeLow() - t0;
+    g_eval_frames++;
+    g_eval_sum += dt;
+    if (dt > g_eval_max)
+        g_eval_max = dt;
+}
+
+void nt_ach_log_periodic(void)
+{
+    if (!g_active)
+        return;
+    uint32_t now = sceKernelGetSystemTimeLow();
+    if (now - g_eval_last_log < 60u * 1000u * 1000u)
+        return;
+    uint32_t got, total;
+    nt_ach_progress(&g_engine, &got, &total);
+    nt_line_t l;
+    nt_line_start(&l);
+    nt_line_str(&l, "rc: 60 s, quadros ");
+    nt_line_uint(&l, g_eval_frames);
+    nt_line_str(&l, ", media ");
+    nt_line_uint(&l, g_eval_frames ? g_eval_sum / g_eval_frames : 0);
+    nt_line_str(&l, " us, max ");
+    nt_line_uint(&l, g_eval_max);
+    nt_line_str(&l, " us, progresso ");
+    nt_line_uint(&l, got);
+    nt_line_str(&l, "/");
+    nt_line_uint(&l, total);
+    nt_log_write(&l);
+    g_eval_frames = g_eval_sum = g_eval_max = 0;
+    g_eval_last_log = now;
+}

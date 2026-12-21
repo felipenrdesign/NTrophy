@@ -1,0 +1,80 @@
+/*
+ * nt_set.h - Arquivo de conjunto (.set) e índice (index.dat), em texto
+ * (ESPECIFICACAO.md, seção 8; formato em docs/FORMATOS.md).
+ *
+ * .set, UTF-8, uma linha por item, campos separados por TAB:
+ *   V  1
+ *   G  <game_id>  <título do jogo>  <hash_ra>  <versão do conjunto>
+ *   A  <ach_id>  <pontos>  <título>  <descrição>  <badge>  <mem_addr>
+ * index.dat, mesmo estilo:
+ *   V  1
+ *   I  <serial>  <game_id>  <arquivo .set>
+ * Linhas vazias e começando com '#' são ignoradas. Fim de linha LF ou CRLF.
+ */
+#ifndef NT_SET_H
+#define NT_SET_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NT_SET_VERSION      1u
+#define NT_SET_TITLE_MAX    96
+#define NT_SET_BADGE_MAX    16
+#define NT_SET_HASH_MAX     33
+#define NT_SET_FILE_MAX     32
+#define NT_SERIAL_MAX       16
+
+typedef struct {
+    uint32_t game_id;
+    char title[NT_SET_TITLE_MAX];
+    char hash[NT_SET_HASH_MAX];
+    uint32_t set_version;
+} nt_set_game_t;
+
+typedef struct {
+    uint32_t id;
+    uint32_t points;
+    char title[NT_SET_TITLE_MAX];
+    char badge[NT_SET_BADGE_MAX];
+    const char *memaddr;     /* aponta para dentro do buffer do .set (terminado em 0) */
+} nt_set_ach_t;
+
+typedef struct {
+    uint32_t lines;
+    uint32_t achievements;
+    uint32_t bad_lines;      /* linhas mal formadas, ignoradas */
+    int has_game;
+    int version_ok;          /* linha V com versão conhecida (ou ausente: assume 1) */
+} nt_set_stats_t;
+
+/*
+ * Percorre o .set. O buffer é alterado: TABs e fins de linha viram 0, para
+ * os memaddr serem strings C sem cópia. buf precisa de len + 1 bytes
+ * (buf[len] recebe o terminador da última linha). on_ach é chamado para cada conquista
+ * válida (id > 0, pontos <= 1000, memaddr não vazio).
+ * Retorna 0, ou -1 se o arquivo declarar uma versão desconhecida.
+ */
+int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
+                 void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
+                 nt_set_stats_t *stats);
+
+/*
+ * Procura serial no index.dat (sem alterar o buffer). Comparação sem hífen
+ * e sem diferenciar maiúsculas: "ULUS-10160" = "ULUS10160".
+ * Retorna 0 e preenche game_id e set_file, ou -1 se não achar.
+ */
+int nt_index_lookup(const char *buf, size_t len, const char *serial,
+                    uint32_t *game_id, char set_file[NT_SET_FILE_MAX]);
+
+/* Normaliza um serial: maiúsculas, sem '-', até NT_SERIAL_MAX - 1 caracteres. */
+void nt_serial_normalize(const char *in, char out[NT_SERIAL_MAX]);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NT_SET_H */
