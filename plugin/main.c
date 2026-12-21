@@ -16,7 +16,7 @@
  *  - sceCtrlPeekBufferPositive: src/ctrl/pspctrl.h:264, sceCtrl_driver
  *    0x3A622550 (src/ctrl/sceCtrl_driver.S:36), remapeado no 6.60 pelo ARK
  *    (core/systemctrl/src/nid_660_data.c:435)
- *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:55,61,63,132
+ *  - SceCtrlData.Buttons, PSP_CTRL_*: src/ctrl/pspctrl.h:57,61,63,132
  */
 #include <pspkernel.h>
 #include <pspsysmem_kernel.h>
