@@ -170,3 +170,18 @@ Log de 21/12/2026 com o modo 4:
 - **GTA VCS:** 0 disparos (`0/0`). O jogo não espera o GE por `sceGeDrawSync` nem por `sceGeListSync` com espera. Para ele, o modo 3 (vblank) já era estável.
 
 Novo modo inicial, **5 (auto)**: a thread de vblank conta as trocas de buffer a cada 500 ms. Com 5 ou mais, o jogo troca de buffer a cada quadro e o desenho é no vblank (GTA VCS). Com menos, é buffer único e o desenho é no fim do GE (Midnight Club). O título do popup mostra "Modo 5v" ou "Modo 5g", e o log registra qual caminho foi usado.
+
+## D-022 · Modo HUD, com a técnica do PSP-HUD (M1)
+
+O usuário usa o PSP-HUD (https://github.com/ErikPshat/PSP-HUD, commit 0f1396e), que desenha no Midnight Club sem piscar. Em `hud/main.c:1140-1180`, quando não há troca de buffer, a thread dele:
+
+1. espera o início do vblank;
+2. desenha no buffer em tela;
+3. dorme quase o quadro inteiro (`vblank - 3 × tempo de desenho`, entre 10% e 90% do quadro);
+4. desenha de novo.
+
+A segunda passada repõe o que o jogo apagou durante o quadro. O HUD dele é texto opaco, então desenhar duas vezes não muda nada. O popup é translúcido, e uma segunda mistura no mesmo pixel deixaria o fundo mais escuro.
+
+Por isso o NTrophy usa uma mistura idempotente (`nt_canvas_blend_marked` em `core/`). Cada pixel escrito guarda um resumo de 16 bits num buffer de marcas (9,8 KB). Na passada seguinte, um pixel que ainda tem o valor escrito é pulado, e só o que o jogo redesenhou é misturado de novo. A animação usa o mesmo instante nas duas passadas do quadro, para as marcas continuarem válidas.
+
+No modo automático (5), jogos com troca de buffer usam o vblank (GTA VCS) e jogos de buffer único usam o modo HUD (Midnight Club). O modo HUD também pode ser escolhido sozinho (6). O código é próprio; do PSP-HUD vem só a ideia do tempo das passadas, sem cópia de código.
