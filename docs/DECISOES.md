@@ -79,7 +79,7 @@ A fonte do sistema do PSP (FOT-NewRodin) é proprietária. A M PLUS 1p (SIL OFL 
 - Linha 1 "Troféu Conquistado!"; linha 2 com o troféu do tier na frente do nome da conquista. Os pontos saem do popup.
 - Ícone padrão igual para todos os tiers: degradê claro como o início do PSP, com o troféu na cor do fundo do popup.
 - Translucidez mantida em 88%.
-- **Logo do PlayStation não entra.** É marca registrada da Sony, e a seção 12 da especificação proíbe marcas e ícones da Sony no projeto. O espaço à direita leva uma marca própria ("NT"), que pode ser trocada por outra arte própria depois.
+- **Logo do PlayStation não entra.** É marca registrada da Sony, e a seção 12 da especificação proíbe marcas e ícones da Sony no projeto. O lado direito fica vazio: a marca própria "NT" foi testada e removida a pedido, e o espaço extra vai para o nome da conquista.
 
 ## D-012 · Interface do gerenciador no estilo do PS3 (M4)
 

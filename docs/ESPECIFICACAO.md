@@ -224,7 +224,6 @@ O popup segue a linguagem do PS3: faixa escura e translúcida que entra pela lat
 | Ícone padrão | Sem badge: degradê claro (branco para cinza-azulado, como a tela de início do PSP) com o troféu na cor do fundo do popup, igual para todos os tiers |
 | Linha 1 | “Troféu Conquistado!” (“Trophy Earned!”), #F2F2F2, 12 px |
 | Linha 2 | Troféu do tier (12 px, na cor do tier) seguido do nome da conquista, #D5D8DE, 12 px, com reticências se não couber |
-| Marca à direita | Marca própria do NTrophy (quadrado vazado com “NT”), discreta |
 | Fonte | M PLUS 1p (SIL OFL), Bold na linha 1 e Medium na linha 2 |
 | Cores do tier | Bronze #B87333, prata #C0C5CE, ouro #D4AF37, platina #8FD3E8 |
 | Animação | Entra deslizando da borda com fade em 250 ms, fica 4 s, sai em 300 ms |

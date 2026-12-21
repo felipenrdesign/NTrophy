@@ -19,7 +19,6 @@ O fundo imita um jogo e tem uma faixa branca e uma vermelha sob os popups de cim
 | Posição padrão | x = 0, y = 10; entra e sai pela esquerda |
 | Ícone | 36×36 em (4, 4) |
 | Linha 1 | "Troféu Conquistado!", M PLUS 1p Bold 12 px, #F2F2F2, linha de base em y = 18 |
-| Linha 2 | Troféu do tier 12×12 em (48, 25) e o nome em x = 64, M PLUS 1p Medium 12 px, #D5D8DE, linha de base em y = 35, até 156 px |
-| Marca | 22×22 em (226, 11): quadrado vazado com "NT", branco translúcido |
+| Linha 2 | Troféu do tier 12×12 em (48, 25) e o nome em x = 64, M PLUS 1p Medium 12 px, #D5D8DE, linha de base em y = 35, até 182 px |
 | Animação | Entrada 250 ms (fade e deslize da borda, curva cúbica), 4 s parado, saída 300 ms |
 | Fila | 5 pendentes, 400 ms entre popups |
