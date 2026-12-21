@@ -149,7 +149,8 @@ static int ge_end_active(void)
 static int gpu_active(void)
 {
     int m = g_draw_mode;
-    return g_ge_hook_ok && (m == NT_DRAW_GPU || (m == NT_DRAW_AUTO && !g_auto_swap && g_auto_sync));
+    /* Só no modo 7 até o desenho pelo GE ser validado no hardware (D-025). */
+    return g_ge_hook_ok && m == NT_DRAW_GPU;
 }
 
 static int hud_active(void)

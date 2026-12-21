@@ -85,7 +85,7 @@ static void push_test(int i)
     while (*pre != '\0') c.title[n++] = *pre++;
     c.title[n++] = (char)('1' + g_draw_mode);
     if (g_draw_mode == NT_DRAW_AUTO) {
-        c.title[n++] = g_auto_swap ? 'v' : (g_auto_sync ? 'g' : 'h');
+        c.title[n++] = g_auto_swap ? 'v' : 'h';
     }
     c.title[n++] = ':';
     c.title[n++] = ' ';
@@ -163,7 +163,7 @@ static void log_stats(void)
     nt_line_str(&l, " ");
     nt_line_str(&l, k_mode_names[g_draw_mode]);
     if (g_draw_mode == NT_DRAW_AUTO)
-        nt_line_str(&l, g_auto_swap ? ", usando vblank" : (g_auto_sync ? ", usando GPU" : ", usando HUD"));
+        nt_line_str(&l, g_auto_swap ? ", usando vblank" : ", usando HUD");
     nt_line_str(&l, "): chamadas do jogo ");
     nt_line_uint(&l, s.calls - g_calls_at_start);
     nt_line_str(&l, ", quadros desenhados ");
@@ -253,7 +253,23 @@ static int nt_main(SceSize args, void *argp)
         return 0;
     }
 
+    {
+        int cb = nt_ge_init();
+        nt_line_t l;
+        nt_line_start(&l);
+        nt_line_str(&l, "ge: callback ");
+        if (cb < 0) {
+            nt_line_str(&l, "FALHOU ");
+            nt_line_hex(&l, (uint32_t)cb);
+        } else {
+            nt_line_str(&l, "ok ");
+            nt_line_uint(&l, (uint32_t)cb);
+        }
+        nt_log_write(&l);
+    }
+
     unsigned prev_buttons = 0;
+    int ge_logged_result = 0, ge_logged_done = 0;
     int next_test = 0;
     uint32_t was_active = 0;
     while (!g_stopping) {
@@ -281,6 +297,35 @@ static int nt_main(SceSize args, void *argp)
         prev_buttons = buttons;
 
         watch_framebuffers();
+
+        /* Diagnóstico do primeiro envio pelo GE (D-025). */
+        if (g_ge_gate == 1) {
+            nt_line_t l;
+            nt_line_start(&l);
+            nt_line_str(&l, "ge: vou enviar a primeira lista");
+            nt_log_write(&l);
+            g_ge_gate = 2;
+        }
+        if (!ge_logged_result && g_ge_first_result != 0) {
+            nt_line_t l;
+            nt_line_start(&l);
+            if (g_ge_first_result < 0) {
+                nt_line_str(&l, "ge: primeira lista recusada ");
+                nt_line_hex(&l, (uint32_t)g_ge_first_result);
+            } else {
+                nt_line_str(&l, "ge: primeira lista aceita, qid ");
+                nt_line_uint(&l, (uint32_t)(g_ge_first_result - 1));
+            }
+            nt_log_write(&l);
+            ge_logged_result = 1;
+        }
+        if (!ge_logged_done && g_ge_first_done) {
+            nt_line_t l;
+            nt_line_start(&l);
+            nt_line_str(&l, "ge: primeira lista terminou");
+            nt_log_write(&l);
+            ge_logged_done = 1;
+        }
         nt_overlay_service(&g_overlay, sceKernelGetSystemTimeLow());
 
         /* Popup terminou: registra o custo do desenho. */
