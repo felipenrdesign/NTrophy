@@ -101,3 +101,12 @@ O hook mede cada quadro com `sceKernelGetSystemTimeLow` e acumula quadros, médi
 ## D-015 · Combinação do popup de teste (M1)
 
 A combinação L + R + START parecia conflitar com outro plugin no teste de 21/12/2026. Passou para L + R + baixo no direcional, que não usa START nem SELECT, os botões mais disputados por plugins de menu.
+
+## D-016 · Popup apagado pelo GE e custo de 4 ms (M1)
+
+Log do GTA: Vice City Stories no PSP-3000, em 21/12/2026. O jogo usa 3 buffers na VRAM (0x04088000, 0x04110000 e 0x04178000), com 512 de stride, formato 8888 e sync 1. O hook desenhava em todos os quadros (`chamadas` = `quadros desenhados`), e mesmo assim o popup só aparecia no menu de pausa. Cada desenho levava 4,2 ms, com máximo de 4,8 ms.
+
+- **Causa provável do sumiço:** o jogo entrega o buffer ao display antes de o GE terminar de desenhar nele. O GE escreve depois e apaga o popup. No menu, o GE termina antes.
+- **Correção:** com popup ativo, o hook chama `sceGeDrawSync(0)` antes de desenhar. A espera só acontece durante os 4,5 s do popup. O log passa a mostrar a espera média.
+- **Causa do custo:** leitura da VRAM sem cache, pixel a pixel. Agora o hook lê e escreve pelo endereço com cache, invalida as linhas do popup antes e faz writeback depois. A mistura em 8888 passou a tratar dois canais por multiplicação, com resultado idêntico ao caminho geral (teste em `tests/test_pixel.c`).
+- Alternativa, se a espera pelo GE derrubar o fps: desenhar pelo próprio GE, com uma lista enfileirada depois da do jogo. É mais complexo e fica para depois da medição.
