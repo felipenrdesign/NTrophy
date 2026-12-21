@@ -279,3 +279,17 @@ Detalhes em `docs/FORMATOS.md`.
 - **Cheats:** o plugin procura por nome alguns módulos conhecidos (CWCheat, TempAR, nitePR e outros). Os nomes reais precisam ser confirmados no hardware: o log diz qual foi achado.
 - **Popup de teste:** L + R + baixo também grava uma entrada com game_id 0 no journal, que a incorporação ignora. Serve para o teste de reset forçado do M2.
 - **Conjuntos:** `tools/conversor.html` (no navegador) e `tools/ra_json_to_set.py` convertem a resposta de `API_GetGameExtended` do RA em `.set` e `index.dat`. Os dois dão o mesmo resultado, conferido contra o leitor em C. A chave da API fica só com o usuário, e os conjuntos não entram no repositório (seção 12).
+
+## D-031 · Gerenciador do M4
+
+Pedido em 21/12/2026: o gerenciador deve achar os jogos pelos saves, sem abrir um por um; ter uma interface para gerenciar os troféus; sincronizar com o RA (só enviar troféus); e comparar com amigos, com a Web API Key digitada no próprio homebrew.
+
+- **Jogos pelos saves:** o gerenciador varre `PSP/SAVEDATA`. O nome de cada pasta começa com o serial do jogo (4 letras + 5 dígitos), e o `PARAM.SFO` dela traz o título (`core/src/nt_sfo.c`). A pasta do próprio NTrophy é ignorada. O serial ainda precisa ser ligado ao ID do RA: no M4 isso vem do `index.dat`; no M5/M6, do RA, pelo hash do jogo.
+- **Interface portável:** as telas ficam em `core/src/nt_ui.c` e desenham num canvas, como o popup. O mesmo código gera as prévias no PC (`docs/gerenciador/*.png`) e roda no EBOOT, que só lê os controles e copia o canvas para a VRAM com `sceGuCopyImage`. A biblioteca `nt_ui` (com as fontes de 10 e 16 px, `core/src/nt_font_ui.c`) não entra no plugin.
+- **Ao abrir:** incorpora o `journal.bin` ao `TROPHY.BIN` (`nt_store_incorporate`, do M2), depois varre os saves e lê `index.dat` e os `.set`.
+- **Botões:** confirmar segue `PSP_SYSTEMPARAM_ID_INT_BUTTON_SWAP` (○ no Japão, ✕ no resto). Os símbolos da legenda são desenhados por código.
+- **Configuração:** `config.ini` (posição e idioma, lido pelo plugin) e `PROFILE.BIN` no save data do NTrophy (usuário, token e Web API Key, com CRC). Os segredos nunca vão para o `config.ini` nem para o log. O envio ao RA começa desligado.
+- **Plugin:** "Instalar" acrescenta `game, <dev>/SEPLUGINS/ntrophy.prx, on` ao `PLUGINS.TXT`, com cópia em `PLUGINS.BAK`.
+- **Dispositivo:** `ms0:` se tiver a pasta `PSP`, senão `ef0:`. Em modo usuário, `sceKernelGetModel` não existe.
+- **Ainda não feito:** login com senha, envio, download de conjuntos e ícones e a lista de amigos dependem de HTTPS (M5 pelo PC, M6 no PSP). As telas de sincronização e amigos já existem e guardam usuário e chave.
+- **Plugin:** ainda não lê o `config.ini` (posição e idioma do popup). Isso entra junto com o teste do M3.
