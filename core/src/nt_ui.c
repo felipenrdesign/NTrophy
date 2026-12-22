@@ -358,10 +358,24 @@ static void draw_home(nt_ui_t *ui, const nt_canvas_t *cv)
         const nt_lib_game_t *g = &lib->games[i];
         int y = LIST_Y + r * ROW_H, sel = (i == ui->sel[NT_SCR_HOME]);
         row_bg(cv, y, sel);
-        /* Ícone do jogo: o troféu do melhor tier obtido, ou cinza. */
-        int best = g->platinum ? 3 : g->by_tier[2] ? 2 : g->by_tier[1] ? 1 : 0;
-        nt_draw_rect(cv, 12, y + 2, 36, 36, C_ICON_BG);
-        nt_draw_trophy(cv, 20, y + 10, 20, (g->earned || g->platinum) ? tier_argb(best) : C_FAINT);
+        /*
+         * Ícone do jogo: icons/g<game_id>.raw (baixado pelo pc_sync, D-042) ou,
+         * sem ele, o troféu do melhor tier obtido, ou cinza.
+         */
+        const uint8_t *gimg = 0;
+        if (g->game_id != 0) {
+            char gname[16], *q = gname;
+            *q++ = 'g';
+            put_u(q, gname + sizeof gname - 1, g->game_id);
+            gimg = icon_get(ui, gname);
+        }
+        if (gimg != 0) {
+            nt_draw_image(cv, 12, y + 2, gimg, 36, 36);
+        } else {
+            int best = g->platinum ? 3 : g->by_tier[2] ? 2 : g->by_tier[1] ? 1 : 0;
+            nt_draw_rect(cv, 12, y + 2, 36, 36, C_ICON_BG);
+            nt_draw_trophy(cv, 20, y + 10, 20, (g->earned || g->platinum) ? tier_argb(best) : C_FAINT);
+        }
 
         const char *name = g->title[0] ? g->title : g->serial;
         nt_draw_text_fit(cv, &nt_font_body, 56, y + 16, 250, name, C_TEXT);

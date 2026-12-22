@@ -72,6 +72,22 @@ def update_index(stick, entries):
         f.write(text or "V\t1\n")
 
 
+def download_game_icon(client, stick, game_id, patch, log):
+    """icons/g<id>.raw, 36x36 como os das conquistas; o gerenciador mostra na lista de jogos."""
+    out = os.path.join(stick.common, "icons", f"g{int(game_id)}.raw")
+    if os.path.exists(out) and os.path.getsize(out) == pngsmall.ICON * pngsmall.ICON * 4:
+        return 0
+    try:
+        raw = pngsmall.png_to_icon(client.game_icon_png(patch.get("ImageIcon", "")))
+    except (NetError, RAError, pngsmall.PngError) as e:
+        log(f"  ícone do jogo {game_id}: {e}")
+        return 0
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "wb") as f:
+        f.write(raw)
+    return 1
+
+
 def download_icons(client, stick, badges, log):
     folder = os.path.join(stick.common, "icons")
     os.makedirs(folder, exist_ok=True)
@@ -116,6 +132,8 @@ def sync_games(client, stick, log, icons=True):
         index[g.serial] = gid
         hashes[gid] = g.hash
         n = download_icons(client, stick, badges, log) if icons else 0
+        if icons:
+            n += download_game_icon(client, stick, gid, patch, log)
         log(f"  {name} ({g.serial}): jogo {gid}, {count} conquistas, {n} ícones novos")
     if index:
         update_index(stick, index)
