@@ -14,6 +14,7 @@ RECORD = struct.Struct("<IIQIHBB")   # 24 bytes, + CRC u32
 SYNCED, ASSISTED, REJECTED, CLOCK_SUSPECT = 1, 2, 4, 8
 KNOWN_FLAGS = 0x0F
 PLATINUM = 0
+RA_WARNING_ID = 101000001   # aviso de emulador do RA (rcheevos rc_client.c:25); nunca é troféu
 CLOCK_TOLERANCE_S = 120
 CHEATS = 1
 MAX_RECORDS = 16384
@@ -124,7 +125,7 @@ def merge_journal(trophies, journal):
             continue
         _, t, mono = entry
         t.flags &= ASSISTED | CLOCK_SUSPECT
-        if t.game_id == 0:
+        if t.game_id == 0 or t.ach_id == RA_WARNING_ID:
             continue
         s = next((x for x in reversed(sessions) if x["id"] == t.session_id), None)
         if s is not None:

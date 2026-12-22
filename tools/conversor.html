@@ -37,6 +37,7 @@
 <script>
 // Mesma lógica de tools/ra_json_to_set.py (testada em tests/test_tools.py).
 const CORE_FLAGS = 3;
+const RA_WARNING_ID = 101000001;  // aviso de emulador do RA (rcheevos src/rc_client.c:25)
 const clean = t => (t == null ? "" : String(t)).replace(/[\t\r\n]+/g, " ").replace(/[\x00-\x1f]/g, "").trim();
 const normSerial = s => s.replace(/[-\s]/g, "").toUpperCase();
 
@@ -51,7 +52,7 @@ function convert(data) {
   for (const a of achs) {
     const flags = parseInt(a.Flags || CORE_FLAGS, 10);
     const memaddr = clean(a.MemAddr);
-    if (flags !== CORE_FLAGS || !memaddr) continue;
+    if (flags !== CORE_FLAGS || !memaddr || parseInt(a.ID, 10) === RA_WARNING_ID) continue;
     rows.push([parseInt(a.DisplayOrder || 0, 10), parseInt(a.ID, 10), parseInt(a.Points || 0, 10),
                clean(a.Title), clean(a.Description), /^[A-Za-z0-9_-]{1,15}$/.test(clean(a.BadgeName)) ? clean(a.BadgeName) : "00000", memaddr]);
   }

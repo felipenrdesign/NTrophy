@@ -156,6 +156,19 @@ int main(void)
     nt_ach_shutdown(&e);
     free(rt);
 
+    /* Aviso de emulador do RA (101000001, dispara sempre) é ignorado no .set. */
+    load_set("G\t1\tJ\th\t1\nA\t101000001\t0\tWarning: Unknown Emulator\tD\t00000\t1=1\n"
+             "A\t1\t5\tT\tD\tB\t0xH000001=9\n");
+    memset(&u, 0, sizeof u);
+    rt = calloc(1, nt_ach_runtime_size());
+    nt_ach_init(&e, rt, achs, 32, peek, on_unlock, NULL, &u);
+    NT_CHECK(nt_ach_load(&e, set_text, setlen, NULL, 0, 0) == 0);
+    NT_CHECK(e.count == 1 && e.stats.loaded == 1 && e.stats.active == 1);
+    frames(&e, 3);
+    NT_CHECK(u.n == 0 && u.platinum == 0);
+    nt_ach_shutdown(&e);
+    free(rt);
+
     /* .set sem linha G é recusado. */
     load_set("A\t1\t5\tT\tD\tB\t0xH000001=1\n");
     rt = calloc(1, nt_ach_runtime_size());

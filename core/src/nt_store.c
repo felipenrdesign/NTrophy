@@ -42,7 +42,7 @@ static void on_trophy(void *user, const nt_je_trophy_t *t)
     nt_trophy_rec_t r = t->rec;
     r.flags &= (uint8_t)(NT_TF_ASSISTED | NT_TF_CLOCK_SUSPECT);   /* o plugin não decide sync */
 
-    if (r.game_id == 0) {
+    if (r.game_id == 0 || r.ach_id == NT_RA_WARNING_ID) {
         m->st->test_ignored++;
         return;
     }
