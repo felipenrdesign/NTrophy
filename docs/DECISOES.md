@@ -367,3 +367,12 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - **Ordem:** fora da PSP-1000, partição 9 e depois a do kernel; na PSP-1000, só a do kernel. A do kernel continua como alternativa porque a partição 9 fica vazia quando o jogo usa memória alta (`core/compat/psp/high_mem.c`, `patch_partitions`) e porque o cache de ISO pode ocupá-la.
 - **Log:** a linha `rc: heap ...` diz o tamanho, a partição usada, o erro da partição 9 se ela recusou, e a memória livre das partições 9 e 1. Funções: `sceKernelPartitionMaxFreeMemSize` e `sceKernelPartitionTotalFreeMemSize` (pspsdk `src/kernel/pspsysmem_kernel.h:144,135`).
 - **A validar no hardware:** criação do heap na partição 9 com o cache de ISO ligado e desligado, e em um jogo com memória alta.
+
+## D-038 · Primeiro desbloqueio no PSP: aviso do RA e medição do custo (M3)
+
+- **Relato (22/12/2026, PSP-3000, Midnight Club L.A. Remix, ULUS10383):** conjunto 14204 carregado com heap de 512 KB na partição 9 (pico 127 KB). O único desbloqueio foi `101000001 (0 pts): Warning: Unknown Emulator`, e a média por quadro saiu 10 577 us, com máximo de 5 s.
+- **Aviso do RA:** o servidor do RA acrescenta ao conjunto a conquista 101000001 quando não reconhece o cliente (rcheevos `src/rc_client.c:25`, `RC_CLIENT_ACHIEVEMENT_WARNING_ID`). Ela dispara no primeiro quadro. Agora é descartada no conversor (Python e HTML), no carregamento do `.set` no plugin (`core/src/nt_ach.c`), na incorporação em C e em Python, e nunca fica pendente de envio. Os `.set` já no cartão não precisam ser baixados de novo. O identificador certo para o NTrophy (User-Agent reconhecido) depende da aprovação do RA (seção 15).
+- **Custo:** a média antiga era tempo de relógio. Como a thread do plugin tem prioridade baixa, o jogo a interrompe no meio da avaliação, e esse tempo entrava na conta. O desbloqueio também grava no Memory Stick dentro do quadro. Agora o log separa: todos os quadros (relógio), os quadros sem preempção (custo real, pelos contadores de `sceKernelReferThreadRunStatus`) e os quadros com desbloqueio. O critério de 160 us vale para os quadros sem preempção.
+- **A observar:** 2211 quadros avaliados em 60 s (cerca de 37 por segundo). A thread perde vblanks quando o jogo ocupa a CPU. Conquistas com contagem de quadros (hits) podem demorar mais que no emulador. Decidir depois do próximo relato.
+- **Hash do disco:** o UCJS10041 não teve o hash calculado. O log agora diz qual arquivo de `disc0:` falhou e o código do erro.
+
