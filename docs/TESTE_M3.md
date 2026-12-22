@@ -30,8 +30,9 @@ Critério de aceitação (seção 13): um desbloqueio real no jogo de teste disp
 ## 4. Jogar e desbloquear
 
 1. Apague o `ntrophy.log`.
-2. Abra o jogo. Depois de uns 5 segundos o log deve ter uma linha como:
+2. Abra o jogo. Depois de uns 5 segundos o log deve ter as linhas abaixo (os números variam). Fora da PSP-1000, o esperado é `na particao 9`; `na particao 1` também serve, mas anote no relato (D-037). Se aparecer `heap nao criado`, mande o log inteiro.
    ```text
+   rc: heap 512 KB na particao 9; particao 9 livre ... KB, maior bloco ... KB; particao 1 livre ... KB, maior bloco ... KB
    rc: conjunto 1234 (Nome do Jogo), conquistas 40, ja obtidas 0, ativas 40, recusadas 0, heap 60 KB (pico 70 KB)
    ```
 3. Jogue até uma conquista fácil (a página do jogo no RA mostra as mais desbloqueadas).
