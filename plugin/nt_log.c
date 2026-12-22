@@ -15,6 +15,12 @@
 
 static char g_path[64];
 static int g_ok;
+static const char *g_dev = "ms0:";
+
+const char *nt_log_dev(void)
+{
+    return g_dev;
+}
 
 void nt_line_start(nt_line_t *l)
 {
@@ -81,7 +87,13 @@ int nt_log_open(int model)
 {
     const char *first = (model == NT_MODEL_GO) ? "ef0:" : "ms0:";
     const char *second = (model == NT_MODEL_GO) ? "ms0:" : "ef0:";
-    g_ok = (build_path(first) == 0) || (build_path(second) == 0);
+    if (build_path(first) == 0) {
+        g_dev = first;
+        g_ok = 1;
+    } else if (build_path(second) == 0) {
+        g_dev = second;
+        g_ok = 1;
+    }
     return g_ok ? 0 : -1;
 }
 

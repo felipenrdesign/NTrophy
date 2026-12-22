@@ -258,3 +258,34 @@ Detalhes em `docs/FORMATOS.md`.
 - **Popups de teste:** o plugin pode gravar entradas com game_id 0, que a incorporação ignora. Serve para testar a gravação no hardware sem sujar o save data.
 - **Fuzzing:** `test_fuzz` roda 20.000 mutações no ctest, com ASan e UBSan. Os alvos do libFuzzer (`tests/fuzz/`) rodam 60 s cada no CI, porque o ambiente local não tem o runtime do libFuzzer.
 - O RTC e o tempo monotônico no plugin, e a gravação do save data com `sceUtilitySavedata`, ficam para o M3 e o M4.
+
+## D-029 · rcheevos dentro do plugin de kernel (M3)
+
+- Entram só os arquivos do `rc_runtime` (13 de `src/rcheevos/`, mais `src/rhash/md5.c` e `src/rc_util.c`), com `RC_NO_THREADS` e `NDEBUG`. Fora: `rc_client`, rede e hash de discos. O PRX foi de 38 KB para 124 KB, dentro do limite de 150 KB.
+- O plugin não tem libc de usuário. Funções de string e `snprintf` vêm do SysclibForKernel. `malloc`, `calloc`, `realloc` e `free` vêm de um heap de kernel do plugin (`plugin/rc_alloc.c`): 256 KB na PSP-1000 e 512 KB nos outros. `fmod` vem de `core/port/rc_psp_port.c`. As macros de ctype da newlib são trocadas por versões ASCII num header incluído à força em cada arquivo do rcheevos (`core/port/rc_psp_port.h`). As duas trocas são testadas no host contra a libc (`tests/test_port.c`).
+- **Heap menor quando falta memória (22/12/2026):** no PSP-3000, o heap de 512 KB não foi criado na partição do kernel durante o jogo e o plugin ficou dormente. Agora cada partição é tentada com 512 KB, 256 KB e 128 KB (o pico medido é de 70 KB). A escolha da partição está em D-037.
+- O link do plugin usa `--start-group`, porque o rcheevos depende do pspkernel e do libgcc (ponto flutuante em software para `double`).
+- No host, o rcheevos fica fora do UBSan: `condset.c:236` usa `&((T*)0)->campo`, que o clang acusa. O ASan continua ligado.
+- O motor portável (`core/src/nt_ach.c`) recebe a leitura de memória e o aviso de desbloqueio por callbacks. O mesmo código roda no PSP e no simulador de host (`tests/test_ach_sim.c`), com RAM falsa e o rcheevos de verdade.
+
+## D-030 · Detecção no PSP (M3)
+
+- **Jogo:** `sctrlGetInitPARAM("DISC_ID")` do ARK (o mesmo que o ARK usa em `core/systemctrl/src/gameinfo.c:54`), com `disc0:/UMD_DATA.BIN` como alternativa. O serial é procurado no `index.dat`. Sem entrada, sem `.set` ou sem conquista ativa, o plugin fica dormente e não grava nada.
+- **Hash do RA:** no M3 a associação é manual, pelo serial. O hash (MD5 de `PARAM.SFO` e `EBOOT.BIN`) fica para o M4, no gerenciador.
+- **Memória:** endereço do RA + 0x08000000, lido direto em modo kernel, com limite de 32 MB na PSP-1000 e 64 MB nos outros. O plugin nunca escreve na RAM do jogo.
+- **Avaliação:** uma vez por quadro, na thread principal, logo depois do vblank. Como a thread tem prioridade baixa (0x60), ela roda quando o jogo já terminou o quadro. O log grava a cada 60 s o custo médio e o máximo.
+- **Já conquistadas:** o plugin lê o `TROPHY.BIN` (só registros com CRC válido) e o `journal.bin` e não ativa o que já foi obtido. Isso evita popups repetidos.
+- **Platina:** quando todas as conquistas avaliáveis do conjunto estão obtidas, o plugin grava `ach_id 0` e mostra o popup de platina. Conquistas com MemAddr recusado pelo rcheevos não entram na conta.
+- **Journal:** a sessão é gravada só antes do primeiro troféu. Cada troféu é um `open`/`append`/`close`. O RTC vem de `sceRtcGetCurrentClockLocalTime` + `sceRtcGetTime_t` (hora local), e o tempo monotônico, de `sceKernelGetSystemTimeWide`.
+- **Cheats:** o plugin procura por nome alguns módulos conhecidos (CWCheat, TempAR, nitePR e outros). Os nomes reais precisam ser confirmados no hardware: o log diz qual foi achado.
+- **Popup de teste:** L + R + baixo também grava uma entrada com game_id 0 no journal, que a incorporação ignora. Serve para o teste de reset forçado do M2.
+- **Conjuntos:** `tools/conversor.html` (no navegador) e `tools/ra_json_to_set.py` convertem a resposta de `API_GetGameExtended` do RA em `.set` e `index.dat`. Os dois dão o mesmo resultado, conferido contra o leitor em C. A chave da API fica só com o usuário, e os conjuntos não entram no repositório (seção 12).
+
+## D-037 · Heap do plugin na partição 9 (M3)
+
+- **Problema:** no PSP-3000 com ARK, a partição do kernel (1) não teve 512 KB livres durante o jogo, e o rcheevos ficou sem heap.
+- **Opções:** (A) partição 9, a memória extra dos modelos 2000 em diante, onde o ARK põe o cache de ISO de 8 MB (ARK-4 `core/compat/psp/syspatch.c:237`); (B) partição 2, a memória de usuário, pelo topo, como o ARK faz em alocações pequenas (`core/systemctrl/src/oe_malloc.c:50`).
+- **Escolha:** A, escolhida pelo usuário. A partição 9 não tira memória do jogo. A B foi descartada porque pode quebrar jogos que usam quase toda a memória de usuário.
+- **Ordem:** fora da PSP-1000, partição 9 e depois a do kernel; na PSP-1000, só a do kernel. A do kernel continua como alternativa porque a partição 9 fica vazia quando o jogo usa memória alta (`core/compat/psp/high_mem.c`, `patch_partitions`) e porque o cache de ISO pode ocupá-la.
+- **Log:** a linha `rc: heap ...` diz o tamanho, a partição usada, o erro da partição 9 se ela recusou, e a memória livre das partições 9 e 1. Funções: `sceKernelPartitionMaxFreeMemSize` e `sceKernelPartitionTotalFreeMemSize` (pspsdk `src/kernel/pspsysmem_kernel.h:144,135`).
+- **A validar no hardware:** criação do heap na partição 9 com o cache de ISO ligado e desligado, e em um jogo com memória alta.

@@ -21,6 +21,10 @@ nt_add_test(test_trophy)
 nt_add_test(test_journal)
 nt_add_test(test_store)
 nt_add_test(test_fuzz)
+nt_add_test(test_set)
+nt_add_test(test_ach_sim)
+nt_add_test(test_port)
+target_link_libraries(test_port PRIVATE m)
 
 # Fuzzing guiado por cobertura (clang): cmake -DNTROPHY_FUZZ=ON
 #   ./build-host/tests/fuzz_trophy -max_total_time=60
@@ -34,6 +38,12 @@ if(NTROPHY_FUZZ)
 endif()
 
 add_subdirectory(popup)
+
+# Ferramentas Python (tools/): conversor do JSON do RA e leitor dos arquivos.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_tools.py)
+endif()
 
 add_test(NAME core_no_pspsdk
     COMMAND ${CMAKE_COMMAND} -DCORE_DIR=${PROJECT_SOURCE_DIR}/core

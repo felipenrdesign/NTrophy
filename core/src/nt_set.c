@@ -1,0 +1,203 @@
+#include "nt/nt_set.h"
+
+/* Converte decimal sem sinal; -1 se vazio, com lixo ou maior que 2^32 - 1. */
+static int parse_u32(const char *s, uint32_t *out)
+{
+    if (s == 0 || *s == '\0')
+        return -1;
+    uint64_t v = 0;
+    for (; *s != '\0'; s++) {
+        if (*s < '0' || *s > '9')
+            return -1;
+        v = v * 10u + (uint64_t)(*s - '0');
+        if (v > 0xFFFFFFFFull)
+            return -1;
+    }
+    *out = (uint32_t)v;
+    return 0;
+}
+
+/* Copia até cap - 1 bytes sem cortar um caractere UTF-8 no meio. */
+static void copy_utf8(char *dst, size_t cap, const char *src)
+{
+    size_t n = 0;
+    while (src[n] != '\0' && n < cap - 1)
+        n++;
+    if (src[n] != '\0')
+        while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80)
+            n--;
+    for (size_t i = 0; i < n; i++)
+        dst[i] = src[i];
+    dst[n] = '\0';
+}
+
+#define MAX_FIELDS 8
+
+/* Separa a linha [p, end) em campos, trocando TAB por 0. Retorna a quantidade. */
+static int split(char *p, char *end, char *f[MAX_FIELDS])
+{
+    int n = 0;
+    f[n++] = p;
+    for (; p < end; p++) {
+        if (*p == '\t') {
+            *p = '\0';
+            if (n == MAX_FIELDS)
+                return MAX_FIELDS + 1;   /* campos demais */
+            f[n++] = p + 1;
+        }
+    }
+    *end = '\0';
+    return n;
+}
+
+int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
+                 void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
+                 nt_set_stats_t *stats)
+{
+    nt_set_stats_t local;
+    if (stats == 0)
+        stats = &local;
+    stats->lines = stats->achievements = stats->bad_lines = 0;
+    stats->has_game = 0;
+    stats->version_ok = 1;
+    if (game != 0) {
+        game->game_id = 0;
+        game->title[0] = game->hash[0] = '\0';
+        game->set_version = 0;
+    }
+    if (buf == 0)
+        return 0;
+
+    size_t i = 0;
+    while (i < len) {
+        size_t start = i;
+        while (i < len && buf[i] != '\n' && buf[i] != '\0')
+            i++;
+        size_t stop = i;
+        if (i < len)
+            i++;   /* pula o '\n' */
+        if (stop > start && buf[stop - 1] == '\r')
+            stop--;
+        if (stop == start || buf[start] == '#')
+            continue;
+        stats->lines++;
+
+        char *f[MAX_FIELDS];
+        int n = split(buf + start, buf + stop, f);
+        const char *kind = f[0];
+        if (kind[0] == 'V' && kind[1] == '\0' && n == 2) {
+            uint32_t v;
+            if (parse_u32(f[1], &v) != 0 || v != NT_SET_VERSION) {
+                stats->version_ok = 0;
+                return -1;
+            }
+        } else if (kind[0] == 'G' && kind[1] == '\0' && n == 5) {
+            uint32_t id, ver;
+            if (parse_u32(f[1], &id) != 0 || id == 0 || parse_u32(f[4], &ver) != 0) {
+                stats->bad_lines++;
+                continue;
+            }
+            if (game != 0) {
+                game->game_id = id;
+                copy_utf8(game->title, sizeof game->title, f[2]);
+                copy_utf8(game->hash, sizeof game->hash, f[3]);
+                game->set_version = ver;
+            }
+            stats->has_game = 1;
+        } else if (kind[0] == 'A' && kind[1] == '\0' && n == 7) {
+            nt_set_ach_t a;
+            if (parse_u32(f[1], &a.id) != 0 || a.id == 0 || parse_u32(f[2], &a.points) != 0
+                || a.points > 1000 || f[6][0] == '\0') {
+                stats->bad_lines++;
+                continue;
+            }
+            copy_utf8(a.title, sizeof a.title, f[3]);
+            copy_utf8(a.badge, sizeof a.badge, f[5]);
+            a.memaddr = f[6];
+            stats->achievements++;
+            if (on_ach != 0)
+                on_ach(user, &a);
+        } else {
+            stats->bad_lines++;
+        }
+    }
+    return 0;
+}
+
+static char upper(char c)
+{
+    return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+}
+
+void nt_serial_normalize(const char *in, char out[NT_SERIAL_MAX])
+{
+    size_t n = 0;
+    for (; in != 0 && *in != '\0' && n < NT_SERIAL_MAX - 1; in++)
+        if (*in != '-' && *in != ' ')
+            out[n++] = upper(*in);
+    out[n] = '\0';
+}
+
+int nt_index_lookup(const char *buf, size_t len, const char *serial,
+                    uint32_t *game_id, char set_file[NT_SET_FILE_MAX])
+{
+    char want[NT_SERIAL_MAX];
+    nt_serial_normalize(serial, want);
+    if (buf == 0 || want[0] == '\0')
+        return -1;
+
+    size_t i = 0;
+    while (i < len) {
+        size_t start = i;
+        while (i < len && buf[i] != '\n' && buf[i] != '\0')
+            i++;
+        size_t stop = i;
+        if (i < len)
+            i++;
+        if (stop > start && buf[stop - 1] == '\r')
+            stop--;
+        /* "I\t<serial>\t<game_id>\t<arquivo>" */
+        if (stop - start < 2 || buf[start] != 'I' || buf[start + 1] != '\t')
+            continue;
+
+        char fields[3][NT_SET_FILE_MAX + 1];
+        int nf = 0;
+        size_t fl = 0;
+        int too_long = 0;
+        for (size_t k = start + 2; k <= stop && nf < 3; k++) {
+            if (k == stop || buf[k] == '\t') {
+                fields[nf][fl] = '\0';
+                nf++;
+                fl = 0;
+            } else if (fl < NT_SET_FILE_MAX) {
+                fields[nf][fl++] = buf[k];
+            } else {
+                too_long = 1;
+            }
+        }
+        if (nf != 3 || too_long)
+            continue;
+
+        char have[NT_SERIAL_MAX];
+        nt_serial_normalize(fields[0], have);
+        int same = 1;
+        for (size_t k = 0; same; k++) {
+            if (have[k] != want[k]) same = 0;
+            if (have[k] == '\0') break;
+        }
+        uint32_t id;
+        if (!same || parse_u32(fields[1], &id) != 0 || id == 0 || fields[2][0] == '\0')
+            continue;
+        /* O nome do arquivo não pode sair da pasta sets/. */
+        int safe = 1;
+        for (const char *c = fields[2]; *c != '\0'; c++)
+            if (*c == '/' || *c == '\\' || *c == ':' || (c[0] == '.' && c[1] == '.'))
+                safe = 0;
+        if (!safe)
+            continue;
+        *game_id = id;
+        copy_utf8(set_file, NT_SET_FILE_MAX, fields[2]);
+        return 0;
+    }
+    return -1;
+}

@@ -18,9 +18,9 @@ jobs:
         cc: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
-      # Só o stb é usado no host (gerador de fonte e PNGs); o ARK-4 tem ~100 MB.
+      # Host usa o stb (fonte e PNGs) e o rcheevos; o ARK-4 (~100 MB) só no PSP.
       - name: Submódulos
-        run: git submodule update --init --depth 1 third_party/stb
+        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos
       - name: Configurar
         run: CC=${{ matrix.cc }} cmake -S . -B build-host -DNTROPHY_HOST=ON
       - name: Compilar
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Submódulos
-        run: git submodule update --init --depth 1 third_party/stb
+        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos
       - name: Compilar
         run: |
           CC=clang cmake -S . -B build-fuzz -DNTROPHY_FUZZ=ON
@@ -57,15 +57,17 @@ jobs:
           psp-gcc --version | head -n 1
           cmake --version | head -n 1
       - uses: actions/checkout@v4
-      # O plugin usa os headers e stubs do SystemCtrl do ARK-4.
+      # O plugin usa os stubs do SystemCtrl do ARK-4 e o rcheevos.
       - name: Submódulos
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git submodule update --init --depth 1 third_party/ark4
+          git submodule update --init --depth 1 third_party/ark4 third_party/rcheevos
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar
         run: cmake --build build-psp --parallel
+      - name: Ferramentas do PC
+        run: mkdir -p build-psp/out/pc && cp tools/conversor.html tools/ntdump.py build-psp/out/pc/
       - name: Listar saída
         run: ls -lR build-psp/out
       - uses: actions/upload-artifact@v4
