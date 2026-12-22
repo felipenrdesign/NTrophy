@@ -310,7 +310,7 @@ Teste de 22/12/2026: os jogos apareceram só com o serial e a interface ficou le
 
 ## D-033 · Segundo teste do M4: nomes ainda faltando (M4)
 
-Print do usuário (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): todos os jogos com o serial no lugar do nome, e a interface ainda um pouco lenta.
+Print do usuário (tirado do repositório e do histórico porque mostrava o usuário do RA): todos os jogos com o serial no lugar do nome, e a interface ainda um pouco lenta.
 
 - O leitor de `PARAM.SFO` segue o mesmo layout do PPSSPP (`Core/ELF/ParamSFO.cpp:31-46`) e passa nos testes. A causa no hardware ainda não é conhecida. O gerenciador agora grava `PSP/COMMON/NTROPHY/manager.log`, com cada pasta lida, o tamanho do `PARAM.SFO`, o TITLE encontrado ou os 4 primeiros bytes do arquivo.
 - A barra de botões mostra versão, commit, clock da CPU e o tempo do último desenho. Isso confirma qual EBOOT está no PSP e mede a lentidão de verdade.
