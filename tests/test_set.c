@@ -192,5 +192,38 @@ int main(void)
     k = nt_collect_earned(NULL, 0, jb, jl, 3195, got, 1, 8, &plat);
     NT_CHECK(k == 2 && got[0] == 1003 && got[1] == 1004);
 
+    /* Em fluxo: mesmo resultado do buffer inteiro, com qualquer tamanho de bloco. */
+    {
+        static const char text[] = "V\t1\r\n# c\n\nG\t3195\tJogo\th\t7\r\n"
+                                   "A\t1001\t5\tPrimeira\tD\t12345\t0xH000100=5\r\n"
+                                   "A\t1002\t25\tLenda\tD\t12346\t0xH000200=1.3.";
+        char line[64];
+        for (size_t step = 1; step <= sizeof text; step++) {
+            rd_t r = { text, 0, step };
+            col_t cs;
+            memset(&cs, 0, sizeof cs);
+            nt_set_game_t gs;
+            nt_set_stats_t ss;
+            NT_CHECK(nt_set_parse_stream(rd, &r, line, sizeof line, &gs, on_ach, &cs, &ss) == 0);
+            NT_CHECK(ss.has_game && gs.game_id == 3195 && gs.set_version == 7);
+            NT_CHECK(cs.n == 2 && cs.ids[0] == 1001 && cs.ids[1] == 1002);
+            NT_CHECK(strcmp(cs.memaddr, "0xH000200=1.3.") == 0 && ss.too_long == 0 && ss.bad_lines == 0);
+        }
+        /* Linha maior que o buffer: descartada e contada; as outras valem. */
+        static const char big[] = "G\t1\tJ\th\t1\n"
+                                  "A\t5\t5\tT\tD\tB\t0xH000001=1_0xH000002=1_0xH000003=1_0xH000004=1_0xH000005=1\n"
+                                  "A\t6\t5\tT\tD\tB\t0xH000001=1\n";
+        rd_t r = { big, 0, 7 };
+        col_t cs;
+        memset(&cs, 0, sizeof cs);
+        nt_set_stats_t ss;
+        NT_CHECK(nt_set_parse_stream(rd, &r, line, 48, NULL, on_ach, &cs, &ss) == 0);
+        NT_CHECK(ss.too_long == 1 && cs.n == 1 && cs.ids[0] == 6 && ss.has_game);
+        /* Versão desconhecida e erro de leitura. */
+        rd_t rv = { "V\t9\nG\t1\tJ\th\t1\n", 0, 100 };
+        NT_CHECK(nt_set_parse_stream(rd, &rv, line, sizeof line, NULL, NULL, NULL, &ss) == -1);
+        NT_CHECK(nt_set_parse_stream(NULL, NULL, line, sizeof line, NULL, NULL, NULL, &ss) == -2);
+    }
+
     return NT_TEST_RESULT();
 }

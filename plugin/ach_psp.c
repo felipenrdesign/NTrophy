@@ -43,13 +43,13 @@
 #include "nt_log.h"
 #include "rc_alloc.h"
 #include "nt/nt_ach.h"
+#include "nt/nt_config.h"
 #include "nt/nt_journal.h"
 #include "nt/nt_store.h"
 #include "rhash/md5.h"
 
 int sctrlGetInitPARAM(const char *paramName, u16 *paramType, u32 *paramLength, void *paramBuffer);
 
-#define NT_SET_FILE_LIMIT     (128 * 1024)
 #define NT_JOURNAL_READ_LIMIT (256 * 1024)
 #define NT_ACH_CAP_LIMIT      1024
 
@@ -74,6 +74,17 @@ static uint32_t g_pure_frames, g_pure_sum, g_pure_max;
 static uint32_t g_unlock_frames, g_unlock_max;
 static SceUID g_eval_thid = -1;
 static int g_unlocked_now;
+
+/* config.ini (RF-10); g_cfg.ach_off precisa durar até o fim do carregamento. */
+static nt_config_t g_cfg;
+
+/*
+ * Só avalia alguns segundos depois do conjunto carregado: no início do jogo
+ * a memória ainda está sendo montada e pode dar falso positivo (seção 15).
+ */
+#define NT_EVAL_WARMUP_US (5u * 1000u * 1000u)
+static uint32_t g_eval_from;
+static int g_warm;
 
 const char *nt_dev(void)
 {
@@ -415,7 +426,7 @@ static void on_unlock(void *user, const nt_ach_engine_t *e, const nt_ach_info_t 
     g_unlocked_now = 1;
     nt_popup_content_t c;
     memset(&c, 0, sizeof c);
-    c.lang = NT_LANG_PT;
+    c.lang = g_cfg.lang;
     if (platinum) {
         write_trophy(e->game.game_id, NT_ACH_PLATINUM, 0, NT_TIER_PLATINUM);
         c.kind = NT_POPUP_PLATINUM;
@@ -497,17 +508,24 @@ static void log_heap(int model, int err, unsigned size, int partition, int err9)
     nt_log_write(&l);
 }
 
-/* Conta as linhas "A\t" para dimensionar a tabela. */
-static uint32_t count_achievements(const char *buf, size_t len)
+/* config.ini: aplica posição, duração e idioma ao popup. */
+static void load_config(const char *serial)
 {
-    uint32_t n = 0;
-    int bol = 1;
-    for (size_t i = 0; i + 1 < len; i++) {
-        if (bol && buf[i] == 'A' && buf[i + 1] == '\t')
-            n++;
-        bol = (buf[i] == '\n');
-    }
-    return n;
+    nt_config_defaults(&g_cfg);
+    char p[96];
+    size_t len = 0;
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/config.ini", NULL);
+    char *t = read_all(p, 4096, &len);
+    if (t != NULL)
+        nt_config_parse(t, len, serial, &g_cfg);
+    free(t);
+    g_ov->position = g_cfg.position;
+    g_ov->timing.hold_us = g_cfg.duration_s * 1000u * 1000u;
+}
+
+int nt_ach_lang(void)
+{
+    return g_cfg.lang;
 }
 
 int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
@@ -518,8 +536,14 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     g_session_id = (uint32_t)(rtc_now() ^ (mono_now() << 7) ^ 0x4E545250u);
     ov->load_icon = load_icon;
 
-    /* Heap: 256 KB na PSP-1000, 512 KB nos outros (ESPECIFICACAO.md, seção 2). */
-    unsigned heap = (model == 0) ? 256u * 1024u : 512u * 1024u;
+    nt_config_defaults(&g_cfg);
+
+    /*
+     * Heap: 256 KB na PSP-1000 e 1 MB nos outros, o máximo da seção 2. Os
+     * conjuntos grandes do catálogo (até 761 KB de texto) precisam do 1 MB
+     * para o rcheevos (D-039).
+     */
+    unsigned heap = (model == 0) ? 256u * 1024u : 1024u * 1024u;
     int heap_part = 0, err9 = 0;
     int herr = nt_heap_init(model, &heap, &heap_part, &err9);
     log_heap(model, herr, heap, heap_part, err9);
@@ -533,6 +557,11 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
         return 0;
     }
     logs("rc: jogo ", serial);
+    load_config(serial);
+    if (g_cfg.game_off) {
+        logs("rc: jogo desligado no config.ini; plugin dormente", NULL);
+        return 0;
+    }
 
     char p[128];
     size_t len = 0;
@@ -550,16 +579,26 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
         return 0;
     }
 
+    /*
+     * .set em fluxo (D-039): primeiro conta as conquistas para dimensionar a
+     * tabela, depois carrega. Só uma linha fica na memória de cada vez.
+     */
     path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/sets/", set_file);
-    char *set = read_all(p, NT_SET_FILE_LIMIT, &len);
-    if (set == NULL) {
-        logs("rc: .set nao encontrado ou grande demais: ", p);
+    SceUID sfd = sceIoOpen(p, PSP_O_RDONLY, 0);
+    if (sfd < 0) {
+        logs("rc: .set nao encontrado: ", p);
         return 0;
     }
-    uint32_t cap = count_achievements(set, len);
+    size_t line_cap = (model == 0) ? 32u * 1024u : 64u * 1024u;
+    char *line = malloc(line_cap);
+    nt_set_stats_t st;
+    uint32_t cap = 0;
+    if (line != NULL && nt_set_parse_stream(read_fd, &sfd, line, line_cap, NULL, NULL, NULL, &st) == 0)
+        cap = st.achievements;
     if (cap == 0 || cap > NT_ACH_CAP_LIMIT) {
-        logu("rc: quantidade de conquistas invalida: ", cap, NULL);
-        free(set);
+        logu("rc: quantidade de conquistas invalida ou .set ilegivel: ", cap, NULL);
+        sceIoClose(sfd);
+        free(line);
         return 0;
     }
 
@@ -569,7 +608,8 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     void *rt = calloc(1, nt_ach_runtime_size());
     if (earned == NULL || achs == NULL || rt == NULL) {
         logs("rc: sem memoria para o conjunto; plugin dormente", NULL);
-        free(set); free(earned); free(achs); free(rt);
+        sceIoClose(sfd);
+        free(line); free(earned); free(achs); free(rt);
         return 0;
     }
     uint32_t n_earned = 0;
@@ -585,8 +625,12 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     free(jb);
 
     nt_ach_init(&g_engine, rt, achs, cap, peek, on_unlock, engine_log, NULL);
-    int r = nt_ach_load(&g_engine, set, len, earned, n_earned, platinum);
-    free(set);      /* o rcheevos guardou o que precisava */
+    nt_ach_set_off(&g_engine, g_cfg.ach_off, g_cfg.n_ach_off);
+    int r = -1;
+    if (sceIoLseek32(sfd, 0, PSP_SEEK_SET) == 0)
+        r = nt_ach_load_stream(&g_engine, read_fd, &sfd, line, line_cap, earned, n_earned, platinum);
+    sceIoClose(sfd);
+    free(line);     /* o rcheevos guardou o que precisava */
     free(earned);
     if (r != 0)
         return 0;
@@ -607,6 +651,10 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     nt_line_uint(&l, g_engine.stats.active);
     nt_line_str(&l, ", recusadas ");
     nt_line_uint(&l, g_engine.stats.rejected);
+    nt_line_str(&l, ", desligadas ");
+    nt_line_uint(&l, g_engine.stats.user_off);
+    nt_line_str(&l, ", longas demais ");
+    nt_line_uint(&l, g_engine.stats.too_long);
     nt_line_str(&l, ", heap ");
     nt_line_uint(&l, used / 1024);
     nt_line_str(&l, " KB (pico ");
@@ -618,6 +666,8 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     if (!g_active)
         logs("rc: nada a avaliar neste jogo", NULL);
     g_eval_last_log = sceKernelGetSystemTimeLow();
+    g_eval_from = g_eval_last_log + NT_EVAL_WARMUP_US;
+    g_warm = 0;
     return g_active;
 }
 
@@ -625,6 +675,12 @@ void nt_ach_tick(void)
 {
     if (!g_active)
         return;
+    if (!g_warm) {
+        if ((int32_t)(sceKernelGetSystemTimeLow() - g_eval_from) < 0)
+            return;
+        g_warm = 1;
+        logs("rc: avaliacao iniciada", NULL);
+    }
     if (g_eval_thid < 0)
         g_eval_thid = sceKernelGetThreadId();
     SceKernelThreadRunStatus s0, s1;

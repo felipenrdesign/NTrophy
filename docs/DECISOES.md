@@ -376,3 +376,20 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - **A observar:** 2211 quadros avaliados em 60 s (cerca de 37 por segundo). A thread perde vblanks quando o jogo ocupa a CPU. Conquistas com contagem de quadros (hits) podem demorar mais que no emulador. Decidir depois do próximo relato.
 - **Hash do disco:** o UCJS10041 não teve o hash calculado. O log agora diz qual arquivo de `disc0:` falhou e o código do erro.
 
+## D-039 · .set lido em fluxo e heap de 1 MB (plugin)
+
+- **Problema:** o plugin lia o `.set` inteiro na memória, com limite de 128 KB. Cerca de 40 dos 372 conjuntos de PSP do catálogo passam disso (o maior tem 761 KB) e ficariam dormentes.
+- **Opções avaliadas:** (A) ler em fluxo, uma linha por vez, sem mudar o formato; (B) `.set` compactado (deflate). A compactação reduz o espaço no cartão (os 372 conjuntos ocupam 21 MB), mas o plugin teria de descompactar do mesmo jeito antes de passar ao rcheevos, e o descompactador ocuparia de 10 a 20 KB do PRX, que já está em 127 de 150 KB. O que limita é a memória do rcheevos depois da leitura, que a compactação não muda.
+- **Escolha:** A. `nt_set_parse_stream` (core) lê em blocos com um buffer de linha de 64 KB (32 KB na PSP-1000). Linha maior é descartada e contada em `longas demais` no log. São duas passadas: a primeira conta as conquistas para dimensionar a tabela.
+- **Heap:** 1 MB fora da PSP-1000 (o máximo da seção 2), na partição 9, que tinha 24 MB livres (D-037). Continua caindo pela metade se não couber. Na PSP-1000, 256 KB: conjuntos grandes podem não caber, e o log mostra `sem memoria para o conjunto`.
+- **A validar no hardware:** um conjunto grande do catálogo (o log mostra o pico do heap).
+
+## D-040 · config.ini no plugin e início da avaliação (RF-10)
+
+- O plugin agora lê o `config.ini`: posição, idioma, duração do popup, jogos desligados (`off=`) e conquistas desligadas (`ach_off=`). Formato em `docs/FORMATOS.md`.
+- **Conquista desligada:** não é ativada e não conta para a Platina, como as que o rcheevos recusa. Serve para o falso positivo da seção 15, sem esperar nova versão do conjunto.
+- **Jogo desligado:** o plugin fica dormente, sem custo, como num jogo sem conjunto.
+- **Início:** a avaliação começa 5 s depois de o conjunto carregar (mitigação de falso positivo da seção 15). O log marca `rc: avaliacao iniciada`.
+- O gerenciador ainda não tem telas para duração e desligamentos; ele mantém essas linhas ao salvar. As telas entram com o restante do M4.
+- **Fora por ora:** deslocamento de RAM por jogo (plano B da seção 15), só se um jogo real precisar; tratamento de suspensão (`sceKernelRegisterSysEventHandler`). O journal já grava cada troféu com open/append/close, então não há buffer a descarregar. O comportamento do popup ao suspender e retomar entra no roteiro de teste.
+

@@ -38,6 +38,7 @@ endif()
 
 add_library(nt_core STATIC
     src/nt_ach.c
+    src/nt_config.c
     src/nt_crc32.c
     src/nt_font.c
     src/nt_font_data.c

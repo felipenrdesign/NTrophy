@@ -16,6 +16,9 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev);
 /* Avalia um quadro (thread principal, logo depois do vblank). */
 void nt_ach_tick(void);
 
+/* Idioma do popup no config.ini (nt_lang_t); português até ler o arquivo. */
+int nt_ach_lang(void);
+
 /* Grava no log, a cada 60 s, o custo médio e máximo da avaliação. */
 void nt_ach_log_periodic(void);
 
