@@ -23,9 +23,8 @@ Workflow `build`, run 50987559003 (commit `0c070a0`, branch `m5-sync-pc`), artef
 ## Pendências com o usuário
 
 1. **Teste do M3:** desbloqueio real no Midnight Club L.A. Remix (ULUS10383) com o pacote acima, e a linha de 60 s com o custo sem preempção.
-2. **Print público** com o usuário do RA (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): tirar só da versão atual ou também do histórico.
-3. **Decisões do M6** (entropia e certificados): `docs/PLANO_M6.md`.
-4. **Limite de 128 KB do `.set` no plugin:** cerca de 40 dos 372 conjuntos do catálogo passam disso (até 761 KB) e ficariam dormentes.
+2. **Decisões do M6** (entropia e certificados): `docs/PLANO_M6.md`.
+3. **Limite de 128 KB do `.set` no plugin:** cerca de 40 dos 372 conjuntos do catálogo passam disso (até 761 KB) e ficariam dormentes.
 
 ## Plano do M6
 
