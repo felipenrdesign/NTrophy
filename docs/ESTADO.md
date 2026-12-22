@@ -12,7 +12,7 @@ Atualizado em 22/12/2026 (segunda sessão). Leia isto, depois `CLAUDE.md`, `docs
 | M3 Detecção | `m3-deteccao` | #4 (base `main`) | Aberto. No PSP: conjunto carregado, heap na partição 9 (D-037), popup e journal ok. **Falta um desbloqueio real** (o único foi o aviso do RA, agora ignorado, D-038) e a medição sem preempção. |
 | M4 Gerenciador | `m4-gerenciador` | #5 (base `m3-deteccao`) | Aberto. Testado no PSP: nomes e velocidade ok (D-032, D-033). |
 | M5 Sync por PC | `m5-sync-pc` | #6 (base `m4-gerenciador`) | Aberto. Login, catálogo (372 conjuntos) e `jogos` funcionaram contra o RA real. Envio não testado de propósito: espera a aprovação do RA. |
-| M6 Sync no PSP | `m6-sync-psp` | — (base `m5-sync-pc`) | Planejamento em `docs/PLANO_M6.md`, aguardando duas decisões. |
+| Plugin completo e sync no navegador | `m6-sync-psp` | #7 (base `m5-sync-pc`) | `.set` em fluxo e heap de 1 MB (D-039), `config.ini` no plugin (D-040), interface no navegador e executáveis do `pc_sync` (D-041). Plano do M6 em `docs/PLANO_M6.md`, aguardando duas decisões. |
 
 Os PRs estão encadeados: juntar na ordem #4, #5, #6.
 
@@ -24,7 +24,7 @@ Workflow `build`, run 50987559003 (commit `0c070a0`, branch `m5-sync-pc`), artef
 
 1. **Teste do M3:** desbloqueio real no Midnight Club L.A. Remix (ULUS10383) com o pacote acima, e a linha de 60 s com o custo sem preempção.
 2. **Decisões do M6** (entropia e certificados): `docs/PLANO_M6.md`.
-3. **Limite de 128 KB do `.set` no plugin:** cerca de 40 dos 372 conjuntos do catálogo passam disso (até 761 KB) e ficariam dormentes.
+3. **Teste do executável** do `pc_sync` no Windows (e, se puder, Linux ou macOS).
 
 ## Plano do M6
 
