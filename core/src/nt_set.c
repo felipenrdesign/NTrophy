@@ -31,6 +31,26 @@ static void copy_utf8(char *dst, size_t cap, const char *src)
     dst[n] = '\0';
 }
 
+/*
+ * O badge vira nome de arquivo (icons/<badge>.raw) no plugin e no
+ * gerenciador: só letras, dígitos, '_' e '-', até 15 caracteres. Qualquer
+ * outra coisa (como "../x") vira vazio, e a interface usa o ícone padrão.
+ */
+static void copy_badge(char *dst, size_t cap, const char *src)
+{
+    size_t k = 0;
+    for (; src[k] != '\0'; k++) {
+        char c = src[k];
+        int ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-';
+        if (!ok || k >= cap - 1) {
+            dst[0] = '\0';
+            return;
+        }
+        dst[k] = c;
+    }
+    dst[k] = '\0';
+}
+
 #define MAX_FIELDS 8
 
 /* Separa a linha [p, end) em campos, trocando TAB por 0. Retorna a quantidade. */
@@ -112,7 +132,7 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
                 continue;
             }
             copy_utf8(a.title, sizeof a.title, f[3]);
-            copy_utf8(a.badge, sizeof a.badge, f[5]);
+            copy_badge(a.badge, sizeof a.badge, f[5]);
             a.desc = f[4];
             a.memaddr = f[6];
             stats->achievements++;
@@ -201,4 +221,57 @@ int nt_index_lookup(const char *buf, size_t len, const char *serial,
         return 0;
     }
     return -1;
+}
+
+/* Linha "H\t<32 hex>\t<id>" com o hash pedido (comparação sem diferenciar maiúsculas). */
+static int hash_line(const char *line, size_t n, const char *hash, uint32_t *game_id)
+{
+    if (n < 2 + 32 + 2 || line[0] != 'H' || line[1] != '\t' || line[34] != '\t')
+        return -1;
+    for (int k = 0; k < 32; k++) {
+        char a = line[2 + k], b = hash[k];
+        if (a >= 'A' && a <= 'F') a = (char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'F') b = (char)(b - 'A' + 'a');
+        if (a != b || b == '\0')
+            return -1;
+    }
+    uint32_t id = 0;
+    size_t k = 35;
+    for (; k < n && line[k] >= '0' && line[k] <= '9'; k++) {
+        if (id > 400000000u)
+            return -1;
+        id = id * 10u + (uint32_t)(line[k] - '0');
+    }
+    if (k == 35 || id == 0 || (k < n && line[k] != '\r'))
+        return -1;
+    *game_id = id;
+    return 0;
+}
+
+int nt_hashlist_lookup(nt_read_fn read, void *user, const char *hash, uint32_t *game_id)
+{
+    char buf[1024];
+    size_t have = 0;
+    for (;;) {
+        int got = read(user, buf + have, (int)(sizeof buf - have));
+        if (got < 0)
+            return -1;
+        have += (size_t)got;
+        size_t start = 0;
+        for (size_t i = 0; i < have; i++) {
+            if (buf[i] != '\n')
+                continue;
+            if (hash_line(buf + start, i - start, hash, game_id) == 0)
+                return 0;
+            start = i + 1;
+        }
+        if (got == 0)   /* fim: última linha sem \n */
+            return hash_line(buf + start, have - start, hash, game_id);
+        /* Guarda a linha incompleta; uma linha maior que o buffer é descartada. */
+        if (start == 0 && have == sizeof buf)
+            start = have;
+        for (size_t i = start; i < have; i++)
+            buf[i - start] = buf[i];
+        have -= start;
+    }
 }

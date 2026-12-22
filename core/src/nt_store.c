@@ -42,7 +42,7 @@ static void on_trophy(void *user, const nt_je_trophy_t *t)
     nt_trophy_rec_t r = t->rec;
     r.flags &= (uint8_t)(NT_TF_ASSISTED | NT_TF_CLOCK_SUSPECT);   /* o plugin não decide sync */
 
-    if (r.game_id == 0) {
+    if (r.game_id == 0 || r.ach_id == NT_RA_WARNING_ID) {
         m->st->test_ignored++;
         return;
     }
@@ -94,7 +94,7 @@ nt_merge_stats_t nt_merge_journal(nt_trophy_set_t *set, const uint8_t *journal, 
     m.set = set;
     m.st = &st;
     m.nsessions = 0;
-    nt_journal_visitor_t v = { on_session, on_trophy, &m };
+    nt_journal_visitor_t v = { on_session, on_trophy, &m, 0 };
     st.journal = nt_journal_scan(journal, len, &v);
     return st;
 }
@@ -149,7 +149,7 @@ uint32_t nt_collect_earned(const uint8_t *trophy, size_t trophy_len,
         }
     }
     if (journal != 0) {
-        nt_journal_visitor_t v = { 0, earned_on_trophy, &c };
+        nt_journal_visitor_t v = { 0, earned_on_trophy, &c, 0 };
         nt_journal_scan(journal, journal_len, &v);
     }
     return c.n;

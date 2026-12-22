@@ -316,6 +316,49 @@ Print do usuário (tirado do repositório e do histórico porque mostrava o usu�
 - A barra de botões mostra versão, commit, clock da CPU e o tempo do último desenho. Isso confirma qual EBOOT está no PSP e mede a lentidão de verdade.
 - Mais velocidade: retângulos com cor fixa calculam a parte da fonte uma vez; as barras de título e de botões entram no fundo pré-desenhado, copiado com `memcpy`. No host, 77 µs por tela em média (antes 108). A repetição do direcional ficou em 300 ms + 60 ms.
 
+## D-034 · Sincronização pelo PC (M5)
+
+`tools/pc_sync/` faz login, identificação dos jogos, download de conjuntos e ícones e envio dos pendentes, sobre o Memory Stick montado no PC.
+
+- **Só stdlib** (urllib, zlib, hashlib), em vez do `requests` citado na seção 11, para o usuário não precisar instalar nada. Os PNG dos badges são lidos e reduzidos a 36×36 por código próprio (`pngsmall.py`).
+- **Pedidos iguais aos do rcheevos:** `login2`, `gameid`, `patch`, `unlocks` e `awardachievement` em `dorequest.php`, com os mesmos parâmetros e a mesma assinatura `v` (MD5 de `<a><u><h>` e, com `o`, `<a><o>`), conferidos em `third_party/rcheevos/src/rapi/`. User-Agent `NTrophy/0.0.1 (PSP; pc_sync; rcheevos/12.5.0)`. Sempre softcore (`h=0`).
+- **Hash do RA:** `pspgame.py` reimplementa `rc_hash_psp` (MD5 de `PSP_GAME/PARAM.SFO` + `PSP_GAME/SYSDIR/EBOOT.BIN` no disco; arquivo inteiro no PBP) e lê ISO e CSO. O teste compara com o próprio rhash do rcheevos compilado no host (`tests/pc/rc_hash_cli.c`), inclusive com diretório raiz de dois setores. ZSO e DAX não são lidos.
+- **Associação:** o jogo identificado entra no `index.dat` pelo serial do `PARAM.SFO`, e o `.set` leva o hash na linha G. Isso substitui o conversor manual do M3.
+- **Incorporação em Python:** mesmas regras do `nt_merge_journal`. O teste roda o C (`tests/pc/nt_merge_cli.c`) e o Python sobre o mesmo journal, com 150 mutações aleatórias, e exige o mesmo TROPHY.BIN byte a byte.
+- **Envio** (seção 9): só com `--enviar`. Do mais antigo ao mais novo; antes, `unlocks` marca como sincronizado o que já está no site. Sucesso e "User already has" marcam sincronizado; `not_found` marca recusado; token inválido ou expirado para tudo e mantém pendente; falha de rede tenta 3 vezes com espera de 1, 2 e 4 s e para depois de 3 troféus seguidos sem conexão. Cheats, Platina (`ach_id 0`) e recusados nunca são enviados.
+- **Segundos desde o desbloqueio:** o RTC do PSP guarda a hora local como se fosse UTC, então o PC usa a hora local no mesmo formato. Relógio suspeito, valor negativo ou acima de 10 anos mandam 0. Se o fuso do PC e o do PSP forem diferentes, o horário no site fica deslocado pela diferença; o troféu vale do mesmo jeito.
+- **Token:** gravado no `PROFILE.BIN` do save (mesmo layout do gerenciador, `manager/mgr_config.c`), nunca a senha.
+- **Gerenciador:** a Platina deixou de contar como pendente.
+
+## D-035 · Revisão de segurança (M5)
+
+Pedido em 22/12/2026: o processo mais seguro possível, sem dados vulneráveis.
+
+**O que precisa de proteção:** a senha do RA (dá controle total da conta), o token de conexão (permite enviar desbloqueios e ler o progresso em nome do usuário; é invalidado ao trocar a senha), a Web API Key (só leitura de dados públicos e do perfil) e a integridade do PSP (o plugin roda em modo kernel).
+
+**Já estava certo:** senha pedida só no login, nunca gravada nem logada; envio desligado por padrão; plugin só lê a RAM do jogo; parsers com CRC, limites e fuzzing; `index.dat` não aceita caminho para fora de `sets/`.
+
+**Corrigido agora:**
+
+- **Caminho pelo nome do badge:** o `BadgeName` que vem do servidor virava `icons/<badge>.raw` sem filtro, no `pc_sync`, no plugin (modo kernel) e no gerenciador. Um valor como `../../SEPLUGINS/x` gravaria ou leria fora da pasta. Agora o badge precisa ser `[A-Za-z0-9_-]{1,15}`, nos três lugares (`core/src/nt_set.c`, `tools/ra_json_to_set.py`, `tools/conversor.html`); senão vira o ícone padrão. Teste em `test_set` e `test_tools`.
+- **Token fora do Memory Stick:** o `pc_sync` guardava o token no `PROFILE.BIN` do cartão, em texto. Quem copiasse o cartão (ou um backup do save) levava o token. Agora ele fica no PC, em `~/.ntrophy/credenciais.json` com permissão 0600; o cartão guarda só o nome do usuário. Um token antigo no cartão é apagado na primeira execução. Novo comando `sair`. O teste confere que nenhum arquivo do cartão contém o token.
+- **Rede:** só HTTPS (HTTP só para 127.0.0.1, nos testes); TLS 1.2 ou mais novo com verificação de certificado e nome; nenhum redirecionamento é seguido, para a senha e o token não irem para outro host; respostas limitadas a 8 MB (JSON) e 1 MB (imagem).
+- **Descompressão limitada:** PNG até 512×512, com zlib limitado ao tamanho da imagem; blocos de CSO limitados a um bloco. Arquivos montados para "explodir" na descompressão não esgotam a memória.
+- **CI:** `actions/checkout` e `actions/upload-artifact` fixados por commit, não por tag.
+
+**Fica para o M6, no PSP:** o gerenciador vai precisar de um token próprio para sincronizar pelo Wi-Fi. A proposta é cifrá-lo (AES-GCM do mbedTLS) com uma chave derivada do OpenPSID do console (`sceOpenPSIDGetOpenPSID`, pspsdk `src/openpsid/pspopenpsid.h:24`), para que o arquivo copiado para outro PSP ou PC não sirva. A Web API Key, hoje em texto no `PROFILE.BIN`, entra na mesma cifra. Cada aparelho (PC e PSP) faz o próprio login.
+
+**Limites que não dá para eliminar:** um PSP com CFW não tem área protegida: quem tiver o console desbloqueado nas mãos consegue extrair o que estiver nele. A defesa real para isso é trocar a senha do RA, que invalida o token.
+
+## D-036 · Catálogo de conjuntos só com texto (M5)
+
+Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e deixar os ícones para a sincronização.
+
+- Os dados continuam **fora do pacote**: `pc_sync catalogo` baixa no cartão do próprio usuário (seção 12). O pacote do plugin não muda de tamanho.
+- O comando baixa o `hashlibrary` (hash → jogo, gravado em `hashes.dat`) e a lista `systemgames`, e depois o `patch` de cada jogo com conquistas, **uma requisição por segundo**, para não sobrecarregar o RA. Pode ser interrompido e retomado; `--atualizar` baixa de novo.
+- Para o catálogo servir sem rodar `jogos`, o plugin agora identifica o jogo sozinho quando o serial não está no `index.dat`: calcula o hash do RA lendo `disc0:/PSP_GAME/PARAM.SFO` e `SYSDIR/EBOOT.BIN` (até 64 MB, em blocos de 64 KB com pausa de 1 ms, como na seção 6 da especificação) e procura no `hashes.dat`. O log mostra o tempo do cálculo. Achando, grava uma entrada "jogo" no journal, e o gerenciador ou o `pc_sync` põem o serial no `index.dat`, para não calcular de novo.
+- Jogos PSN (EBOOT.PBP) não montam `disc0:`; para eles continua valendo o `pc_sync jogos`.
+
 ## D-037 · Heap do plugin na partição 9 (M3)
 
 - **Problema:** no PSP-3000 com ARK, a partição do kernel (1) não teve 512 KB livres durante o jogo, e o rcheevos ficou sem heap.
@@ -324,3 +367,12 @@ Print do usuário (tirado do repositório e do histórico porque mostrava o usu�
 - **Ordem:** fora da PSP-1000, partição 9 e depois a do kernel; na PSP-1000, só a do kernel. A do kernel continua como alternativa porque a partição 9 fica vazia quando o jogo usa memória alta (`core/compat/psp/high_mem.c`, `patch_partitions`) e porque o cache de ISO pode ocupá-la.
 - **Log:** a linha `rc: heap ...` diz o tamanho, a partição usada, o erro da partição 9 se ela recusou, e a memória livre das partições 9 e 1. Funções: `sceKernelPartitionMaxFreeMemSize` e `sceKernelPartitionTotalFreeMemSize` (pspsdk `src/kernel/pspsysmem_kernel.h:144,135`).
 - **A validar no hardware:** criação do heap na partição 9 com o cache de ISO ligado e desligado, e em um jogo com memória alta.
+
+## D-038 · Primeiro desbloqueio no PSP: aviso do RA e medição do custo (M3)
+
+- **Relato (22/12/2026, PSP-3000, Midnight Club L.A. Remix, ULUS10383):** conjunto 14204 carregado com heap de 512 KB na partição 9 (pico 127 KB). O único desbloqueio foi `101000001 (0 pts): Warning: Unknown Emulator`, e a média por quadro saiu 10 577 us, com máximo de 5 s.
+- **Aviso do RA:** o servidor do RA acrescenta ao conjunto a conquista 101000001 quando não reconhece o cliente (rcheevos `src/rc_client.c:25`, `RC_CLIENT_ACHIEVEMENT_WARNING_ID`). Ela dispara no primeiro quadro. Agora é descartada no conversor (Python e HTML), no carregamento do `.set` no plugin (`core/src/nt_ach.c`), na incorporação em C e em Python, e nunca fica pendente de envio. Os `.set` já no cartão não precisam ser baixados de novo. O identificador certo para o NTrophy (User-Agent reconhecido) depende da aprovação do RA (seção 15).
+- **Custo:** a média antiga era tempo de relógio. Como a thread do plugin tem prioridade baixa, o jogo a interrompe no meio da avaliação, e esse tempo entrava na conta. O desbloqueio também grava no Memory Stick dentro do quadro. Agora o log separa: todos os quadros (relógio), os quadros sem preempção (custo real, pelos contadores de `sceKernelReferThreadRunStatus`) e os quadros com desbloqueio. O critério de 160 us vale para os quadros sem preempção.
+- **A observar:** 2211 quadros avaliados em 60 s (cerca de 37 por segundo). A thread perde vblanks quando o jogo ocupa a CPU. Conquistas com contagem de quadros (hits) podem demorar mais que no emulador. Decidir depois do próximo relato.
+- **Hash do disco:** o UCJS10041 não teve o hash calculado. O log agora diz qual arquivo de `disc0:` falhou e o código do erro.
+

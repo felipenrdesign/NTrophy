@@ -40,7 +40,7 @@ typedef struct {
     uint32_t added;          /* troféus novos */
     uint32_t duplicates;     /* já existiam */
     uint32_t updated;        /* duplicado mais antigo que o existente: horário corrigido */
-    uint32_t test_ignored;   /* game_id 0: popups de teste do plugin */
+    uint32_t test_ignored;   /* game_id 0 (teste do plugin) e aviso do RA */
     uint32_t full;           /* descartados por falta de espaço */
     uint32_t clock_suspect;  /* marcados com relógio suspeito */
     uint32_t assisted;       /* marcados como assistidos por cheat */

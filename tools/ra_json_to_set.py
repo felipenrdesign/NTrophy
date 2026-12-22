@@ -29,8 +29,20 @@ def clean(text):
     return text.strip()
 
 
+def safe_badge(name):
+    """Badge vira nome de arquivo (icons/<badge>.raw): só [A-Za-z0-9_-], até 15 caracteres."""
+    name = clean(name)
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,15}", name):
+        return name
+    return "00000"
+
+
 def normalize_serial(serial):
     return re.sub(r"[-\s]", "", serial).upper()
+
+
+# Aviso de emulador que o servidor do RA injeta (rcheevos src/rc_client.c:25).
+RA_WARNING_ID = 101000001
 
 
 def convert(data):
@@ -49,11 +61,11 @@ def convert(data):
     for a in achievements:
         flags = int(a.get("Flags") or CORE_FLAGS)
         memaddr = clean(a.get("MemAddr"))
-        if flags != CORE_FLAGS or not memaddr:
+        if flags != CORE_FLAGS or not memaddr or int(a.get("ID") or 0) == RA_WARNING_ID:
             continue
         rows.append((int(a.get("DisplayOrder") or 0), int(a["ID"]), int(a.get("Points") or 0),
                      clean(a.get("Title")), clean(a.get("Description")),
-                     clean(a.get("BadgeName")) or "00000", memaddr))
+                     safe_badge(a.get("BadgeName")), memaddr))
     if not rows:
         raise ValueError("nenhuma conquista oficial com MemAddr no JSON")
     rows.sort()

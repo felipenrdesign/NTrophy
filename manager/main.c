@@ -37,6 +37,7 @@
 
 #include "mgr.h"
 #include "nt/nt_overlay.h"
+#include "nt/nt_journal.h"
 #include "nt/nt_store.h"
 #include "nt/nt_version.h"
 
@@ -174,6 +175,68 @@ static uint64_t rtc_now(void)
     return (uint64_t)(uint32_t)v;
 }
 
+/*
+ * Jogos que o plugin identificou pelo hash (entrada "jogo" do journal) entram
+ * no index.dat, para o plugin não recalcular o hash da próxima vez.
+ */
+typedef struct { char *index; size_t len; int changed; } idx_ctx_t;
+
+static void on_game_entry(void *user, const nt_je_game_t *g)
+{
+    idx_ctx_t *c = (idx_ctx_t *)user;
+    uint32_t known;
+    char file[NT_SET_FILE_MAX];
+    if (g->game_id == 0 || g->serial[0] == '\0')
+        return;
+    if (c->index != NULL && nt_index_lookup(c->index, c->len, g->serial, &known, file) == 0)
+        return;
+    char id[12], line[80];
+    int k = 0;
+    uint32_t v = g->game_id;
+    char rev[12];
+    do { rev[k++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    for (int i = 0; i < k; i++) id[i] = rev[k - 1 - i];
+    id[k] = '\0';
+    size_t n = 0;
+    const char *parts[] = { "I\t", g->serial, "\t", id, "\t", id, ".set\n" };
+    for (unsigned p = 0; p < sizeof parts / sizeof parts[0]; p++)
+        for (const char *t = parts[p]; *t && n < sizeof line - 1; t++)
+            line[n++] = *t;
+    char *grown = realloc(c->index, c->len + n + 8);
+    if (grown == NULL)
+        return;
+    c->index = grown;
+    if (c->len == 0) {
+        memcpy(c->index, "V\t1\n", 4);
+        c->len = 4;
+    } else if (c->index[c->len - 1] != '\n') {
+        c->index[c->len++] = '\n';
+    }
+    memcpy(c->index + c->len, line, n);
+    c->len += n;
+    c->index[c->len] = '\0';
+    c->changed = 1;
+}
+
+static void fold_identified_games(void)
+{
+    char jp[96], ip[96];
+    mgr_path(jp, sizeof jp, g_dev, "/PSP/COMMON/NTROPHY/journal.old");
+    mgr_path(ip, sizeof ip, g_dev, "/PSP/COMMON/NTROPHY/index.dat");
+    size_t jl = 0;
+    char *j = mgr_read_file(jp, 1024 * 1024, &jl);
+    if (j == NULL)
+        return;
+    idx_ctx_t c = { NULL, 0, 0 };
+    c.index = mgr_read_file(ip, 64 * 1024, &c.len);
+    nt_journal_visitor_t v = { NULL, NULL, &c, on_game_entry };
+    nt_journal_scan((const uint8_t *)j, jl, &v);
+    if (c.changed)
+        mgr_write_file(ip, c.index, c.len);
+    free(c.index);
+    free(j);
+}
+
 /* Incorpora o journal, varre os saves e remonta a biblioteca. */
 static void load_all(void)
 {
@@ -202,6 +265,7 @@ static void load_all(void)
             status("TROPHY.BIN estava danificado e foi recuperado.", NULL);
         }
         g_nrecs = st.set.count;
+        fold_identified_games();
     }
 
     nt_lib_init(&g_lib);
@@ -282,7 +346,7 @@ static int run_action(nt_ui_action_t act)
                                   : "Envio desligado: os troféus ficam só no PSP.", NULL);
         break;
     case NT_ACT_SYNC_NOW:
-        status("A sincronização com o RA chega na próxima versão (M5 e M6).", NULL);
+        status("Pelo Wi-Fi na próxima versão. Agora: pc_sync no PC (pasta pc do pacote).", NULL);
         break;
     case NT_ACT_INSTALL_PLUGIN: {
         int r = mgr_plugin_install(g_dev);

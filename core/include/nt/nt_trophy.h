@@ -28,6 +28,14 @@ extern "C" {
 /* ach_id 0 = troféu de Platina do jogo. */
 #define NT_ACH_PLATINUM 0u
 
+/*
+ * Conquista de aviso que o servidor do RA põe no conjunto quando não
+ * reconhece o emulador (rcheevos src/rc_client.c:25,
+ * RC_CLIENT_ACHIEVEMENT_WARNING_ID). Ela dispara no primeiro quadro e nunca
+ * vira troféu (docs/DECISOES.md, D-038).
+ */
+#define NT_RA_WARNING_ID 101000001u
+
 /* Bits de flags do registro. */
 enum {
     NT_TF_SYNCED        = 1u << 0,   /* enviado ao RA */

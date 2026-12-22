@@ -1,6 +1,7 @@
 #include "nt/nt_ach.h"
 
 #include "rc_runtime.h"
+#include "nt/nt_trophy.h"
 
 int nt_ra_addr_ok(uint32_t addr, uint32_t n, uint32_t ram_size)
 {
@@ -46,6 +47,10 @@ static void on_set_ach(void *user, const nt_set_ach_t *a)
 {
     load_ctx_t *c = (load_ctx_t *)user;
     nt_ach_engine_t *e = c->e;
+    if (a->id == NT_RA_WARNING_ID) {
+        say(e, "rc: conquista de aviso do RA ignorada");
+        return;
+    }
     e->stats.loaded++;
     if (e->count >= e->cap) {
         say(e, "rc: tabela de conquistas cheia");

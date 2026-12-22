@@ -18,6 +18,15 @@
  *    ThreadManForKernel 0x82BC5777 (src/kernel/ThreadManForKernel.S:246)
  *  - sceIoRead e sceIoLseek32: pspsdk src/user/pspiofilemgr.h,
  *    IoFileMgrForKernel (src/kernel/IoFileMgrForKernel.S)
+ *  - Hash do RA de disco: MD5 de PSP_GAME/PARAM.SFO + PSP_GAME/SYSDIR/EBOOT.BIN
+ *    (cada um até 64 MB), rcheevos src/rhash/hash_disc.c:1021-1070. O ARK monta
+ *    UMD e ISO/CSO em disc0:. md5_* de src/rhash/md5.h (já no nt_rcheevos).
+ *  - sceKernelReferThreadRunStatus e SceKernelThreadRunStatus (contadores
+ *    de preempção): pspsdk src/user/pspthreadman.h:122-133,463;
+ *    ThreadManForKernel 0xFFC36A14 (src/kernel/ThreadManForKernel.S:396).
+ *    sceKernelGetThreadId: pspthreadman.h:401, 0x293B45B8 (.S:360). O ARK
+ *    não remapeia o ThreadManForKernel no 6.60 (nid_660_data.c não o cita),
+ *    como já acontece com sceKernelGetSystemTimeWide.
  *  - Mapa de memória do RA para o PSP: rcheevos
  *    src/rcheevos/consoleinfo.c:826-831 (docs/DECISOES.md, D-002).
  */
@@ -36,6 +45,7 @@
 #include "nt/nt_ach.h"
 #include "nt/nt_journal.h"
 #include "nt/nt_store.h"
+#include "rhash/md5.h"
 
 int sctrlGetInitPARAM(const char *paramName, u16 *paramType, u32 *paramLength, void *paramBuffer);
 
@@ -55,6 +65,15 @@ static uint32_t g_game_id;
 
 /* Custo da avaliação. */
 static uint32_t g_eval_frames, g_eval_sum, g_eval_max, g_eval_last_log;
+/*
+ * Custo real da avaliação: só quadros em que a thread não foi interrompida
+ * (sem preempção) e sem desbloqueio, que grava no Memory Stick. O tempo de
+ * relógio inclui o jogo rodando no meio (relato de 22/12/2026).
+ */
+static uint32_t g_pure_frames, g_pure_sum, g_pure_max;
+static uint32_t g_unlock_frames, g_unlock_max;
+static SceUID g_eval_thid = -1;
+static int g_unlocked_now;
 
 const char *nt_dev(void)
 {
@@ -240,6 +259,116 @@ static int game_serial(char out[NT_SERIAL_MAX])
     return -1;
 }
 
+/* ------------------------------------------------- identificação por hash */
+
+/* Acrescenta o arquivo ao MD5 (até 64 MB), em blocos, cedendo a CPU entre eles. */
+static int md5_file(md5_state_t *md5, const char *p, uint8_t *buf, int bufsize)
+{
+    SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
+    if (fd < 0) {
+        logs("rc: hash: nao abriu ", p);
+        nt_line_t l;
+        nt_line_start(&l);
+        nt_line_str(&l, "rc: hash: erro ");
+        nt_line_hex(&l, (uint32_t)fd);
+        nt_log_write(&l);
+        return -1;
+    }
+    uint32_t left = 64u * 1024u * 1024u;
+    for (;;) {
+        int n = sceIoRead(fd, buf, (SceSize)(left < (uint32_t)bufsize ? left : (uint32_t)bufsize));
+        if (n < 0) {
+            sceIoClose(fd);
+            logs("rc: hash: erro de leitura em ", p);
+            return -1;
+        }
+        if (n == 0)
+            break;
+        md5_append(md5, buf, n);
+        left -= (uint32_t)n;
+        if (left == 0)
+            break;
+        sceKernelDelayThread(1000);   /* não disputa o Memory Stick com o jogo */
+    }
+    sceIoClose(fd);
+    return 0;
+}
+
+static int disc_hash(char out[33])
+{
+    uint8_t *buf = malloc(64 * 1024);
+    if (buf == NULL)
+        return -1;
+    md5_state_t md5;
+    md5_init(&md5);
+    int r = md5_file(&md5, "disc0:/PSP_GAME/PARAM.SFO", buf, 64 * 1024);
+    if (r == 0)
+        r = md5_file(&md5, "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN", buf, 64 * 1024);
+    free(buf);
+    if (r != 0)
+        return -1;
+    md5_byte_t d[16];
+    md5_finish(&md5, d);
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 16; i++) {
+        out[2 * i] = hex[d[i] >> 4];
+        out[2 * i + 1] = hex[d[i] & 15];
+    }
+    out[32] = '\0';
+    return 0;
+}
+
+static int read_fd(void *user, char *buf, int n)
+{
+    return sceIoRead(*(SceUID *)user, buf, (SceSize)n);
+}
+
+/*
+ * Jogo fora do index.dat: calcula o hash do RA pelo disco e procura no
+ * hashes.dat (catálogo baixado pelo pc_sync). Achando, grava no journal para
+ * o gerenciador acrescentar ao index.dat e não precisar calcular de novo.
+ */
+static int identify_by_hash(const char *serial, uint32_t *game_id, char set_file[NT_SET_FILE_MAX])
+{
+    char p[96];
+    path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/hashes.dat", NULL);
+    SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
+    if (fd < 0) {
+        logs("rc: hashes.dat ausente (pc_sync catalogo cria)", NULL);
+        return -1;
+    }
+    char hash[33];
+    uint32_t t0 = sceKernelGetSystemTimeLow();
+    if (disc_hash(hash) != 0) {
+        sceIoClose(fd);
+        logs("rc: hash do disco nao calculado (jogo PSN/PBP?)", NULL);
+        return -1;
+    }
+    logu("rc: hash calculado em ", (sceKernelGetSystemTimeLow() - t0) / 1000u, " ms");
+    logs("rc: hash ", hash);
+    int found = nt_hashlist_lookup(read_fd, &fd, hash, game_id);
+    sceIoClose(fd);
+    if (found != 0) {
+        logs("rc: hash fora do catalogo do RA", NULL);
+        return -1;
+    }
+    uint32_t v = *game_id;
+    char num[12];
+    int k = 0, n = 0;
+    do { num[k++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    while (k) set_file[n++] = num[--k];
+    memcpy(set_file + n, ".set", 5);
+
+    nt_je_game_t g;
+    memset(&g, 0, sizeof g);
+    for (int i = 0; serial[i] && i < 15; i++) g.serial[i] = serial[i];
+    memcpy(g.hash, hash, 33);
+    g.game_id = *game_id;
+    uint8_t buf[NT_JE_MAX_SIZE];
+    journal_append(buf, nt_journal_encode_game(&g, buf, sizeof buf));
+    return 0;
+}
+
 /* ----------------------------------------------------------- callbacks */
 
 static uint32_t peek(void *user, uint32_t addr, uint32_t n)
@@ -283,6 +412,7 @@ static void copy_title(char *dst, const char *src)
 static void on_unlock(void *user, const nt_ach_engine_t *e, const nt_ach_info_t *a, int platinum)
 {
     (void)user;
+    g_unlocked_now = 1;
     nt_popup_content_t c;
     memset(&c, 0, sizeof c);
     c.lang = NT_LANG_PT;
@@ -408,15 +538,15 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     size_t len = 0;
     path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/index.dat", NULL);
     char *index = read_all(p, 64 * 1024, &len);
-    if (index == NULL) {
-        logs("rc: sem index.dat; plugin dormente", NULL);
-        return 0;
-    }
     char set_file[NT_SET_FILE_MAX];
-    int found = nt_index_lookup(index, len, serial, &g_game_id, set_file);
+    int found = index != NULL ? nt_index_lookup(index, len, serial, &g_game_id, set_file) : -1;
+    if (index == NULL)
+        logs("rc: index.dat ausente ou ilegivel", NULL);
+    else if (found != 0)
+        logs("rc: serial fora do index.dat", NULL);
     free(index);
-    if (found != 0) {
-        logs("rc: jogo fora do index.dat; plugin dormente", NULL);
+    if (found != 0 && identify_by_hash(serial, &g_game_id, set_file) != 0) {
+        logs("rc: jogo fora do index.dat e do catalogo; plugin dormente", NULL);
         return 0;
     }
 
@@ -495,13 +625,31 @@ void nt_ach_tick(void)
 {
     if (!g_active)
         return;
+    if (g_eval_thid < 0)
+        g_eval_thid = sceKernelGetThreadId();
+    SceKernelThreadRunStatus s0, s1;
+    s0.size = s1.size = sizeof s0;
+    int ok = sceKernelReferThreadRunStatus(g_eval_thid, &s0) == 0;
+    g_unlocked_now = 0;
     uint32_t t0 = sceKernelGetSystemTimeLow();
     nt_ach_frame(&g_engine);
     uint32_t dt = sceKernelGetSystemTimeLow() - t0;
+    ok = ok && sceKernelReferThreadRunStatus(g_eval_thid, &s1) == 0;
     g_eval_frames++;
     g_eval_sum += dt;
     if (dt > g_eval_max)
         g_eval_max = dt;
+    if (g_unlocked_now) {
+        g_unlock_frames++;
+        if (dt > g_unlock_max)
+            g_unlock_max = dt;
+    } else if (ok && s0.intrPreemptCount == s1.intrPreemptCount
+               && s0.threadPreemptCount == s1.threadPreemptCount) {
+        g_pure_frames++;
+        g_pure_sum += dt;
+        if (dt > g_pure_max)
+            g_pure_max = dt;
+    }
 }
 
 void nt_ach_log_periodic(void)
@@ -521,11 +669,23 @@ void nt_ach_log_periodic(void)
     nt_line_uint(&l, g_eval_frames ? g_eval_sum / g_eval_frames : 0);
     nt_line_str(&l, " us, max ");
     nt_line_uint(&l, g_eval_max);
-    nt_line_str(&l, " us, progresso ");
+    nt_line_str(&l, " us; sem preempcao ");
+    nt_line_uint(&l, g_pure_frames);
+    nt_line_str(&l, " quadros, media ");
+    nt_line_uint(&l, g_pure_frames ? g_pure_sum / g_pure_frames : 0);
+    nt_line_str(&l, " us, max ");
+    nt_line_uint(&l, g_pure_max);
+    nt_line_str(&l, " us; com desbloqueio ");
+    nt_line_uint(&l, g_unlock_frames);
+    nt_line_str(&l, ", max ");
+    nt_line_uint(&l, g_unlock_max);
+    nt_line_str(&l, " us; progresso ");
     nt_line_uint(&l, got);
     nt_line_str(&l, "/");
     nt_line_uint(&l, total);
     nt_log_write(&l);
     g_eval_frames = g_eval_sum = g_eval_max = 0;
+    g_pure_frames = g_pure_sum = g_pure_max = 0;
+    g_unlock_frames = g_unlock_max = 0;
     g_eval_last_log = now;
 }

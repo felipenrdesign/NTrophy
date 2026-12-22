@@ -174,7 +174,8 @@ void nt_lib_apply_trophies(nt_library_t *lib, const nt_trophy_rec_t *recs, uint3
                 if (r->tier < 3 && g->by_tier[r->tier] < 255)
                     g->by_tier[r->tier]++;
             }
-            if (!(r->flags & (NT_TF_SYNCED | NT_TF_ASSISTED | NT_TF_REJECTED)))
+            /* A Platina é só do NTrophy: não existe no RA e nunca é enviada. */
+            if (r->ach_id != NT_ACH_PLATINUM && !(r->flags & (NT_TF_SYNCED | NT_TF_ASSISTED | NT_TF_REJECTED)))
                 g->pending++;
             if (r->unlock_rtc > g->last_unlock)
                 g->last_unlock = r->unlock_rtc;
