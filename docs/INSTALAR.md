@@ -61,5 +61,5 @@ ach_off=12345     desliga uma conquista com problema (uma linha por conquista)
 ## Problemas
 
 - **Nada acontece no jogo:** veja `PSP/COMMON/NTROPHY/ntrophy.log`. A linha `rc: jogo ...` mostra o código do jogo. Se vier `plugin dormente`, a linha anterior diz o motivo (por exemplo, jogo sem conjunto no RA).
-- **O jogo travou:** troque `on` por `off` na linha do `PLUGINS.TXT` e abra um relato em https://github.com/felipenrdesign/PSPTrophy/issues com o `ntrophy.log`.
+- **O jogo travou:** troque `on` por `off` na linha do `PLUGINS.TXT` e abra um relato em https://github.com/felipenrdesign/NTrophy/issues com o `ntrophy.log`.
 - **Desinstalar:** apague a linha do `PLUGINS.TXT`, `SEPLUGINS/ntrophy.prx` e `PSP/GAME/NTrophy/`. Os troféus ficam em `PSP/SAVEDATA/NTRO00001DATA/` e `PSP/COMMON/NTROPHY/`.

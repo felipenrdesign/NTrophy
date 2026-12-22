@@ -136,7 +136,9 @@ jobs:
   # Tag com hífen vira pré-lançamento.
   release:
     name: release
-    if: startsWith(github.ref, 'refs/tags/v')
+    # O macOS do GitHub às vezes fica sem máquina e o job é cancelado; a
+    # release sai sem o executável de macOS (o zip Python cobre esses Macs).
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.host.result == 'success' && needs.psp.result == 'success'
     needs: [host, psp, pc]
     runs-on: ubuntu-latest
     permissions:
@@ -164,7 +166,14 @@ jobs:
           # Sincronização pelo PC.
           cp art/ntrophy-sync-windows-${GITHUB_SHA}/ntrophy-sync.exe "dist/ntrophy-sync-${TAG}-windows.exe"
           cp art/ntrophy-sync-linux-${GITHUB_SHA}/ntrophy-sync-linux.tar.gz "dist/ntrophy-sync-${TAG}-linux.tar.gz"
-          cp art/ntrophy-sync-macos-${GITHUB_SHA}/ntrophy-sync-macos.tar.gz "dist/ntrophy-sync-${TAG}-macos.tar.gz"
+          for os in windows linux; do
+            [ -d "art/ntrophy-sync-${os}-${GITHUB_SHA}" ] || { echo "falta o executável de ${os}"; exit 1; }
+          done
+          if [ -d "art/ntrophy-sync-macos-${GITHUB_SHA}" ]; then
+            cp art/ntrophy-sync-macos-${GITHUB_SHA}/ntrophy-sync-macos.tar.gz "dist/ntrophy-sync-${TAG}-macos.tar.gz"
+          else
+            echo "::warning::sem executável de macOS nesta release"
+          fi
           (cd art/ntrophy-psp-${GITHUB_SHA} && zip -qr "../../dist/ntrophy-sync-${TAG}-python.zip" pc)
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -l dist

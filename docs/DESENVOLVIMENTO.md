@@ -18,7 +18,7 @@ docs/          especificação, decisões, roteiros de teste, tutorial
 ## Build
 
 ```bash
-git clone --recurse-submodules https://github.com/felipenrdesign/PSPTrophy.git
+git clone --recurse-submodules https://github.com/felipenrdesign/NTrophy.git
 
 # host: build e testes
 cmake -S . -B build-host -DNTROPHY_HOST=ON

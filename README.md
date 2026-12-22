@@ -8,7 +8,7 @@ Troféus no estilo do PS3 para o PSP, com as conquistas do [RetroAchievements](h
 
 ## Download
 
-Baixe a versão mais recente em **[Releases](https://github.com/felipenrdesign/PSPTrophy/releases)**:
+Baixe a versão mais recente em **[Releases](https://github.com/felipenrdesign/NTrophy/releases)**:
 
 - `NTrophy-<versão>-PSP.zip`: plugin e gerenciador, para o Memory Stick;
 - `ntrophy-sync`: programa de sincronização para Windows, Linux ou macOS (abre no navegador).
