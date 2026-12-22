@@ -310,8 +310,10 @@ static int identify_by_hash(const char *serial, uint32_t *game_id, char set_file
     char p[96];
     path(p, sizeof p, g_dev, "/PSP/COMMON/NTROPHY/hashes.dat", NULL);
     SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
-    if (fd < 0)
-        return -1;   /* sem catálogo: nada a fazer */
+    if (fd < 0) {
+        logs("rc: hashes.dat ausente (pc_sync catalogo cria)", NULL);
+        return -1;
+    }
     char hash[33];
     uint32_t t0 = sceKernelGetSystemTimeLow();
     if (disc_hash(hash) != 0) {
@@ -514,6 +516,10 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
     char *index = read_all(p, 64 * 1024, &len);
     char set_file[NT_SET_FILE_MAX];
     int found = index != NULL ? nt_index_lookup(index, len, serial, &g_game_id, set_file) : -1;
+    if (index == NULL)
+        logs("rc: index.dat ausente ou ilegivel", NULL);
+    else if (found != 0)
+        logs("rc: serial fora do index.dat", NULL);
     free(index);
     if (found != 0 && identify_by_hash(serial, &g_game_id, set_file) != 0) {
         logs("rc: jogo fora do index.dat e do catalogo; plugin dormente", NULL);
