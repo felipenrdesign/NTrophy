@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>NTrophy · sincronização pelo PC</title>
+<style>
+  :root { --bg:#15171C; --card:#1E2128; --line:#2C3039; --text:#F2F2F2; --dim:#A9AEB8; --accent:#8FD3E8; --warn:#D4AF37; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { font-size:20px; font-weight:600; margin:0 0 4px; }
+  p.sub { color:var(--dim); margin:0 0 20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:14px; font-weight:600; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; margin:0 0 10px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .row:last-child { margin-bottom:0; }
+  label { color:var(--dim); }
+  input[type=text], input[type=password], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:7px 9px; font:inherit; min-width:0; }
+  input.grow, select.grow { flex:1 1 220px; }
+  button { background:#2A2E37; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.main { background:var(--accent); color:#10242B; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  .hint { color:var(--dim); font-size:13px; }
+  .warn { color:var(--warn); font-size:13px; }
+  pre { background:#0F1115; border:1px solid var(--line); border-radius:4px; padding:10px; margin:0; height:300px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:13px/1.4 ui-monospace, Consolas, monospace; }
+  #state { font-size:13px; color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>NTrophy · sincronização pelo PC</h1>
+  <p class="sub">Ligue o PSP no PC pelo USB (Configurações › Conexão USB) ou ponha o Memory Stick num leitor.</p>
+
+  <section>
+    <h2>Memory Stick</h2>
+    <div class="row">
+      <select id="cards" class="grow" aria-label="Memory Stick encontrado"></select>
+      <button id="rescan">Procurar de novo</button>
+    </div>
+    <div class="row">
+      <input id="root" class="grow" type="text" placeholder="ou digite a pasta, por exemplo E:\ ou /Volumes/PSP" aria-label="Pasta do Memory Stick">
+    </div>
+  </section>
+
+  <section>
+    <h2>Conta do RetroAchievements</h2>
+    <div class="row">
+      <input id="user" class="grow" type="text" placeholder="usuário" autocomplete="username" aria-label="Usuário">
+      <input id="pass" class="grow" type="password" placeholder="senha" autocomplete="current-password" aria-label="Senha">
+    </div>
+    <div class="row">
+      <button id="login" class="main">Entrar</button>
+      <button id="logout">Sair da conta</button>
+      <span class="hint">A senha não fica guardada; só um token, neste PC.</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sincronizar</h2>
+    <div class="row">
+      <button id="sync" class="main">Sincronizar</button>
+      <button id="games">Procurar jogos</button>
+      <button id="catalog">Baixar catálogo</button>
+      <button id="status">Pendentes</button>
+    </div>
+    <div class="row">
+      <label><input id="send" type="checkbox"> enviar os troféus pendentes ao RetroAchievements</label>
+    </div>
+    <div class="row"><span class="warn">Envie só depois que o NTrophy for aprovado pela equipe do RA. Sem essa opção, nada é enviado.</span></div>
+    <div class="row"><span class="hint">Sincronizar junta os troféus do PSP e baixa conjuntos e ícones dos seus jogos. O catálogo traz o texto de todos os conjuntos de PSP; leva alguns minutos e pode ser interrompido.</span></div>
+  </section>
+
+  <section>
+    <h2>Saída</h2>
+    <pre id="log" aria-live="polite"></pre>
+    <div class="row" style="margin-top:8px">
+      <span id="state">Pronto.</span>
+      <span style="flex:1"></span>
+      <button id="quit">Fechar o programa</button>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const token = new URLSearchParams(location.hash.slice(1)).get("t") || "";
+history.replaceState(null, "", location.pathname);   // tira o token da barra de endereço
+const $ = (id) => document.getElementById(id);
+const actions = ["login", "logout", "sync", "games", "catalog", "status"];
+let next = 0, running = false;
+
+async function api(path, body) {
+  const opt = { headers: { "X-NT-Token": token } };
+  if (body !== undefined) {
+    opt.method = "POST";
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(path, opt);
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+
+function append(lines) {
+  const pre = $("log");
+  for (const l of lines) pre.textContent += l + "\n";
+  pre.scrollTop = pre.scrollHeight;
+}
+
+function setRunning(on, code) {
+  running = on;
+  for (const id of actions) $(id).disabled = on;
+  $("state").textContent = on ? "Trabalhando..." : (code === 0 || code === null || code === undefined ? "Pronto." : "Terminou com erro (veja acima).");
+}
+
+async function scan() {
+  const { data } = await api("/api/cards");
+  const sel = $("cards");
+  sel.textContent = "";
+  const cards = data.cards || [];
+  if (!cards.length) {
+    const o = document.createElement("option");
+    o.value = ""; o.textContent = "Nenhum Memory Stick encontrado";
+    sel.appendChild(o);
+  }
+  for (const c of cards) {
+    const o = document.createElement("option");
+    o.value = c; o.textContent = c;
+    sel.appendChild(o);
+  }
+}
+
+function root() {
+  return $("root").value.trim() || $("cards").value;
+}
+
+async function run(comando, extra) {
+  const raiz = root();
+  if (!raiz) { append(["Escolha ou digite a pasta do Memory Stick."]); return; }
+  const { status } = await api("/api/run", Object.assign({ comando, raiz }, extra || {}));
+  if (status === 409) { append(["Espere o comando atual terminar."]); return; }
+  if (status !== 200) { append(["Não deu para começar (" + status + ")."]); return; }
+  setRunning(true);
+}
+
+async function poll() {
+  try {
+    const { data } = await api("/api/log?from=" + next);
+    if (data.lines) { append(data.lines); next = data.next; }
+    if (running && !data.running) setRunning(false, data.code);
+    else if (!running && data.running) setRunning(true);
+  } catch (e) {
+    $("state").textContent = "O programa foi fechado. Pode fechar esta aba.";
+    for (const id of actions.concat(["quit", "rescan"])) $(id).disabled = true;
+    return;
+  }
+  setTimeout(poll, 500);
+}
+
+$("rescan").onclick = scan;
+$("login").onclick = () => {
+  const senha = $("pass").value;
+  $("pass").value = "";
+  run("entrar", { usuario: $("user").value.trim(), senha });
+};
+$("logout").onclick = () => run("sair");
+$("sync").onclick = () => run("sincronizar", { enviar: $("send").checked });
+$("games").onclick = () => run("jogos");
+$("catalog").onclick = () => run("catalogo");
+$("status").onclick = () => run("status");
+$("quit").onclick = async () => { await api("/api/quit", {}).catch(() => {}); };
+
+scan();
+poll();
+</script>
+</body>
+</html>

@@ -393,3 +393,11 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - O gerenciador ainda não tem telas para duração e desligamentos; ele mantém essas linhas ao salvar. As telas entram com o restante do M4.
 - **Fora por ora:** deslocamento de RAM por jogo (plano B da seção 15), só se um jogo real precisar; tratamento de suspensão (`sceKernelRegisterSysEventHandler`). O journal já grava cada troféu com open/append/close, então não há buffer a descarregar. O comportamento do popup ao suspender e retomar entra no roteiro de teste.
 
+## D-041 · Sincronização pelo PC com interface no navegador e executáveis (M5)
+
+- **Motivo:** o PC continua como caminho oficial (RF-08) porque o PSP Street não tem Wi-Fi. O terminal é difícil para a maioria dos usuários.
+- **Opções:** (A) página local servida pelo próprio `pc_sync`; (B) HTML puro, com a API de arquivos do Chrome e do Edge. A B só funcionaria se o site do RA aceitasse pedidos vindos de uma página (CORS), o que não deu para confirmar, e exigiria reescrever em JavaScript o hash das ISOs, o journal e o `TROPHY.BIN`. Escolhida a A, pelo usuário.
+- **Como funciona:** `tools/pc_sync/web.py` sobe um servidor HTTP em 127.0.0.1, numa porta livre, e abre o navegador. A página (`web.html`) chama os mesmos comandos do terminal (`cli.py`), um por vez, e mostra a saída. Sem argumentos, `pc_sync` abre a página; com argumentos, é o terminal de antes.
+- **Segurança:** só loopback; token aleatório por sessão no fragmento da URL (não vai para o servidor nem para o histórico de rede) e exigido no cabeçalho `X-NT-Token` de toda chamada, contra outro site mandar comandos; cabeçalho `Host` conferido, contra DNS rebinding; corpo limitado a 4 KB; CSP sem recursos externos; a senha não vai para o log nem para a linha de comando. Testado em `tests/test_pc_sync.py` (`WebTest`).
+- **Executáveis:** PyInstaller 6.11.1 no CI, um arquivo por sistema: Windows, Linux (gerado no Ubuntu 22.04, para rodar em distribuições mais antigas) e macOS Apple Silicon. Macs com Intel usam o Python. Os binários não têm assinatura digital: Windows e macOS mostram um aviso na primeira vez, explicado no `LEIAME.md`. Linux e macOS vão em `.tar.gz` para não perder a permissão de execução.
+
