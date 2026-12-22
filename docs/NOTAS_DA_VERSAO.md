@@ -1,4 +1,4 @@
-**Versão de teste (beta).** A detecção de conquistas ainda está sendo validada em jogos reais. Relatos são bem-vindos em [Issues](https://github.com/felipenrdesign/PSPTrophy/issues).
+**Versão de teste (beta).** A detecção de conquistas ainda está sendo validada em jogos reais. Relatos são bem-vindos em [Issues](https://github.com/felipenrdesign/NTrophy/issues).
 
 ## Arquivos
 
@@ -7,11 +7,11 @@
 | `NTrophy-<versão>-PSP.zip` | Plugin e gerenciador. Extraia na raiz do Memory Stick. |
 | `ntrophy-sync-<versão>-windows.exe` | Sincronização pelo PC, Windows. |
 | `ntrophy-sync-<versão>-linux.tar.gz` | Sincronização pelo PC, Linux. |
-| `ntrophy-sync-<versão>-macos.tar.gz` | Sincronização pelo PC, macOS com Apple Silicon. |
+| `ntrophy-sync-<versão>-macos.tar.gz` | Sincronização pelo PC, macOS com Apple Silicon (se não estiver na lista, use o zip Python). |
 | `ntrophy-sync-<versão>-python.zip` | Sincronização com Python 3.8+ (qualquer sistema, inclusive Mac com Intel). |
 | `SHA256SUMS.txt` | Somas para conferir os downloads. |
 
-Tutorial: [docs/INSTALAR.md](https://github.com/felipenrdesign/PSPTrophy/blob/main/docs/INSTALAR.md) (também vai dentro do zip, como `LEIA-ME.md`).
+Tutorial: [docs/INSTALAR.md](https://github.com/felipenrdesign/NTrophy/blob/main/docs/INSTALAR.md) (também vai dentro do zip, como `LEIA-ME.md`).
 
 ## Limitações desta versão
 
