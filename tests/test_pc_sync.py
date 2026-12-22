@@ -367,7 +367,7 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         st = FakeRA.state
-        if self.path.startswith("/Badge/"):
+        if self.path.startswith("/Badge/") or self.path == "/Images/012345.png":
             st["badges"] = st.get("badges", 0) + 1   # antes de responder: sem corrida com o teste
             body = png(4, 4, 2, [bytes([1, 2, 3] * 4)] * 4)
             self.send_response(200)
@@ -402,7 +402,7 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
             return self.reply({"Success": True, "GameID": 3195 if q["m"] == st["hash"] else 0})
         if r == "patch":
             return self.reply({"Success": True, "PatchData": {
-                "ID": 3195, "Title": "Jogo de Teste", "ConsoleID": 41, "Achievements": [
+                "ID": 3195, "Title": "Jogo de Teste", "ConsoleID": 41, "ImageIcon": "/Images/012345.png", "Achievements": [
                     {"ID": 1, "Title": "A", "Description": "d", "Points": 5, "MemAddr": "0xH0001=1",
                      "BadgeName": "111", "Flags": 3},
                     {"ID": 2, "Title": "B", "Description": "d", "Points": 10, "MemAddr": "0xH0002=1",
@@ -520,6 +520,9 @@ class SyncTest(_Fixture):
             self.assertIn("I\tULUS10160\t3195\t3195.set", f.read())
         self.assertTrue(os.path.exists(os.path.join(stick.common, "icons", "111.raw")))
         self.assertEqual(os.path.getsize(os.path.join(stick.common, "icons", "222.raw")), 36 * 36 * 4)
+        self.assertEqual(os.path.getsize(os.path.join(stick.common, "icons", "g3195.raw")), 36 * 36 * 4)
+        with self.assertRaises(raapi.RAError):              # caminho fora de /Images/<n>.png
+            self.client.game_icon_png("/../SEPLUGINS/x.png")
         self.assertFalse(os.path.exists(os.path.join(stick.common, "journal.bin")))
         self.assertTrue(FakeRA.state["ua"].startswith("NTrophy/"))
 

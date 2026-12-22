@@ -401,3 +401,9 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - **Segurança:** só loopback; token aleatório por sessão no fragmento da URL (não vai para o servidor nem para o histórico de rede) e exigido no cabeçalho `X-NT-Token` de toda chamada, contra outro site mandar comandos; cabeçalho `Host` conferido, contra DNS rebinding; corpo limitado a 4 KB; CSP sem recursos externos; a senha não vai para o log nem para a linha de comando. Testado em `tests/test_pc_sync.py` (`WebTest`).
 - **Executáveis:** PyInstaller 6.11.1 no CI, um arquivo por sistema: Windows, Linux (gerado no Ubuntu 22.04, para rodar em distribuições mais antigas) e macOS Apple Silicon. Macs com Intel usam o Python. Os binários não têm assinatura digital: Windows e macOS mostram um aviso na primeira vez, explicado no `LEIAME.md`. Linux e macOS vão em `.tar.gz` para não perder a permissão de execução.
 
+## D-042 · Ícone do jogo na lista do gerenciador
+
+- O `pc_sync` (`jogos` e `sincronizar`) baixa o ícone do jogo, campo `ImageIcon` do PatchData do RA, e grava `icons/g<game_id>.raw`, 36x36 RGBA como os das conquistas. O caminho só é aceito no formato `/Images/<número>.png`, no mesmo host de imagens do RA.
+- O gerenciador mostra esse ícone na lista de jogos. Sem o arquivo, continua o troféu do melhor tier obtido.
+- O `catalogo` continua só texto: o ícone chega quando o jogo é achado no cartão.
+
