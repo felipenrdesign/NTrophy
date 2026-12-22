@@ -32,7 +32,7 @@ int main(void)
     p.abi = NT_PLATFORM_ABI + 1;
     NT_CHECK(!nt_platform_valid(&p));          /* ABI diferente */
 
-    NT_CHECK(strcmp(NT_VERSION_STRING, "0.0.1") == 0);
+    NT_CHECK(strcmp(NT_VERSION_STRING, "0.9.0") == 0);
 
     return NT_TEST_RESULT();
 }

@@ -28,7 +28,7 @@ import urllib.request
 
 HOST = "https://retroachievements.org"
 IMAGE_HOST = "https://media.retroachievements.org"
-VERSION = "0.0.1"
+VERSION = "0.9.0"
 USER_AGENT = f"NTrophy/{VERSION} (PSP; pc_sync; rcheevos/12.5.0)"
 
 
