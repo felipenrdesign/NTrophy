@@ -64,6 +64,6 @@ Critério de aceitação (seção 13): um desbloqueio real no jogo de teste disp
    ```
 2. Abra o jogo e aperte **L + R + ↓**. **Esperado:** o popup de teste aparece à direita e fica uns 8 s parado.
 3. Acrescente `off=ULUS10383`, abra o Midnight Club e confira no log `rc: jogo desligado no config.ini; plugin dormente`. Depois apague essa linha.
-4. Abra um jogo cujo `.set` tenha mais de 128 KB (por exemplo o LUMINES II, 14203, de 127 KB, fica no limite; qualquer outro maior serve). **Esperado:** `rc: conjunto ...` com o pico do heap, e depois de 5 s `rc: avaliacao iniciada`.
+4. Só se você tiver um jogo cujo `.set` passe de 128 KB (nenhum dos seus atuais passa; o maior é o LUMINES II, com 127 KB): abra o jogo. **Esperado:** `rc: conjunto ...` com o pico do heap, e depois de 5 s `rc: avaliacao iniciada`.
 5. Suspenda o PSP durante um popup de teste e retome. Anote se o popup continua, some ou trava.
 
