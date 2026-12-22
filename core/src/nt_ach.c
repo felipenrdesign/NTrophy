@@ -68,6 +68,14 @@ static void on_set_ach(void *user, const nt_set_ach_t *a)
             info->earned = 1;
     e->count++;
 
+    if (!info->earned)
+        for (uint32_t k = 0; k < e->n_off; k++)
+            if (e->off[k] == a->id) {
+                e->stats.user_off++;
+                info->earned = 2;   /* desligada: não conta para a Platina */
+                return;
+            }
+
     if (info->earned) {
         e->stats.already++;
         return;
@@ -93,6 +101,29 @@ int nt_ach_load(nt_ach_engine_t *e, char *set_buf, size_t len,
     }
     e->platinum_done = platinum_earned;
     return 0;
+}
+
+int nt_ach_load_stream(nt_ach_engine_t *e, nt_read_fn read, void *rd, char *line, size_t cap,
+                       const uint32_t *earned, uint32_t n_earned, int platinum_earned)
+{
+    load_ctx_t c = { e, earned, n_earned };
+    nt_set_stats_t st;
+    e->count = 0;
+    if (nt_set_parse_stream(read, rd, line, cap, &e->game, on_set_ach, &c, &st) != 0 || !st.has_game) {
+        say(e, "rc: .set invalido, ilegivel ou sem linha G");
+        return -1;
+    }
+    e->stats.too_long = st.too_long;
+    if (st.too_long > 0)
+        say(e, "rc: conquista com condicao longa demais ignorada");
+    e->platinum_done = platinum_earned;
+    return 0;
+}
+
+void nt_ach_set_off(nt_ach_engine_t *e, const uint32_t *ids, uint32_t n)
+{
+    e->off = ids;
+    e->n_off = ids != 0 ? n : 0;
 }
 
 /* O rc_runtime chama o tratador sem ponteiro de usuário: um motor por vez. */

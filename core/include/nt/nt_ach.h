@@ -59,6 +59,8 @@ typedef struct {
     uint32_t active;         /* ativadas no rc_runtime */
     uint32_t rejected;       /* memaddr que o rcheevos recusou */
     uint32_t disabled;       /* desativadas em jogo (endereço inválido) */
+    uint32_t user_off;       /* desligadas pelo usuário no config.ini (ach_off) */
+    uint32_t too_long;       /* linhas do .set maiores que o buffer (em fluxo) */
     uint32_t unlocked;       /* desbloqueadas nesta sessão */
     uint32_t frames;
 } nt_ach_stats_t;
@@ -74,6 +76,8 @@ struct nt_ach_engine {
     nt_unlock_t on_unlock;
     nt_ach_log_t log;
     void *user;
+    const uint32_t *off;     /* ach_off do config.ini; não são ativadas */
+    uint32_t n_off;
     nt_ach_stats_t stats;
 };
 
@@ -92,6 +96,20 @@ void nt_ach_init(nt_ach_engine_t *e, void *runtime_mem, nt_ach_info_t *achs, uin
  */
 int nt_ach_load(nt_ach_engine_t *e, char *set_buf, size_t len,
                 const uint32_t *earned, uint32_t n_earned, int platinum_earned);
+
+/*
+ * Igual a nt_ach_load, lendo o .set em fluxo (nt_set_parse_stream) com o
+ * buffer de linha line, de cap bytes. Retorna 0, ou -1 se o .set for inválido.
+ */
+int nt_ach_load_stream(nt_ach_engine_t *e, nt_read_fn read, void *rd, char *line, size_t cap,
+                       const uint32_t *earned, uint32_t n_earned, int platinum_earned);
+
+/*
+ * Conquistas que o usuário desligou (config.ini, ach_off). Chamar antes de
+ * carregar. Não são ativadas e não contam para a Platina. A lista precisa
+ * durar até o fim do carregamento.
+ */
+void nt_ach_set_off(nt_ach_engine_t *e, const uint32_t *ids, uint32_t n);
 
 /* Avalia um quadro. */
 void nt_ach_frame(nt_ach_engine_t *e);
