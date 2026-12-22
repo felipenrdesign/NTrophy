@@ -376,3 +376,34 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - **A observar:** 2211 quadros avaliados em 60 s (cerca de 37 por segundo). A thread perde vblanks quando o jogo ocupa a CPU. Conquistas com contagem de quadros (hits) podem demorar mais que no emulador. Decidir depois do próximo relato.
 - **Hash do disco:** o UCJS10041 não teve o hash calculado. O log agora diz qual arquivo de `disc0:` falhou e o código do erro.
 
+## D-039 · .set lido em fluxo e heap de 1 MB (plugin)
+
+- **Problema:** o plugin lia o `.set` inteiro na memória, com limite de 128 KB. Cerca de 40 dos 372 conjuntos de PSP do catálogo passam disso (o maior tem 761 KB) e ficariam dormentes.
+- **Opções avaliadas:** (A) ler em fluxo, uma linha por vez, sem mudar o formato; (B) `.set` compactado (deflate). A compactação reduz o espaço no cartão (os 372 conjuntos ocupam 21 MB), mas o plugin teria de descompactar do mesmo jeito antes de passar ao rcheevos, e o descompactador ocuparia de 10 a 20 KB do PRX, que já está em 127 de 150 KB. O que limita é a memória do rcheevos depois da leitura, que a compactação não muda.
+- **Escolha:** A. `nt_set_parse_stream` (core) lê em blocos com um buffer de linha de 64 KB (32 KB na PSP-1000). Linha maior é descartada e contada em `longas demais` no log. São duas passadas: a primeira conta as conquistas para dimensionar a tabela.
+- **Heap:** 1 MB fora da PSP-1000 (o máximo da seção 2), na partição 9, que tinha 24 MB livres (D-037). Continua caindo pela metade se não couber. Na PSP-1000, 256 KB: conjuntos grandes podem não caber, e o log mostra `sem memoria para o conjunto`.
+- **A validar no hardware:** um conjunto grande do catálogo (o log mostra o pico do heap).
+
+## D-040 · config.ini no plugin e início da avaliação (RF-10)
+
+- O plugin agora lê o `config.ini`: posição, idioma, duração do popup, jogos desligados (`off=`) e conquistas desligadas (`ach_off=`). Formato em `docs/FORMATOS.md`.
+- **Conquista desligada:** não é ativada e não conta para a Platina, como as que o rcheevos recusa. Serve para o falso positivo da seção 15, sem esperar nova versão do conjunto.
+- **Jogo desligado:** o plugin fica dormente, sem custo, como num jogo sem conjunto.
+- **Início:** a avaliação começa 5 s depois de o conjunto carregar (mitigação de falso positivo da seção 15). O log marca `rc: avaliacao iniciada`.
+- O gerenciador ainda não tem telas para duração e desligamentos; ele mantém essas linhas ao salvar. As telas entram com o restante do M4.
+- **Fora por ora:** deslocamento de RAM por jogo (plano B da seção 15), só se um jogo real precisar; tratamento de suspensão (`sceKernelRegisterSysEventHandler`). O journal já grava cada troféu com open/append/close, então não há buffer a descarregar. O comportamento do popup ao suspender e retomar entra no roteiro de teste.
+
+## D-041 · Sincronização pelo PC com interface no navegador e executáveis (M5)
+
+- **Motivo:** o PC continua como caminho oficial (RF-08) porque o PSP Street não tem Wi-Fi. O terminal é difícil para a maioria dos usuários.
+- **Opções:** (A) página local servida pelo próprio `pc_sync`; (B) HTML puro, com a API de arquivos do Chrome e do Edge. A B só funcionaria se o site do RA aceitasse pedidos vindos de uma página (CORS), o que não deu para confirmar, e exigiria reescrever em JavaScript o hash das ISOs, o journal e o `TROPHY.BIN`. Escolhida a A, pelo usuário.
+- **Como funciona:** `tools/pc_sync/web.py` sobe um servidor HTTP em 127.0.0.1, numa porta livre, e abre o navegador. A página (`web.html`) chama os mesmos comandos do terminal (`cli.py`), um por vez, e mostra a saída. Sem argumentos, `pc_sync` abre a página; com argumentos, é o terminal de antes.
+- **Segurança:** só loopback; token aleatório por sessão no fragmento da URL (não vai para o servidor nem para o histórico de rede) e exigido no cabeçalho `X-NT-Token` de toda chamada, contra outro site mandar comandos; cabeçalho `Host` conferido, contra DNS rebinding; corpo limitado a 4 KB; CSP sem recursos externos; a senha não vai para o log nem para a linha de comando. Testado em `tests/test_pc_sync.py` (`WebTest`).
+- **Executáveis:** PyInstaller 6.11.1 no CI, um arquivo por sistema: Windows, Linux (gerado no Ubuntu 22.04, para rodar em distribuições mais antigas) e macOS Apple Silicon. Macs com Intel usam o Python. Os binários não têm assinatura digital: Windows e macOS mostram um aviso na primeira vez, explicado no `LEIAME.md`. Linux e macOS vão em `.tar.gz` para não perder a permissão de execução.
+
+## D-042 · Ícone do jogo na lista do gerenciador
+
+- O `pc_sync` (`jogos` e `sincronizar`) baixa o ícone do jogo, campo `ImageIcon` do PatchData do RA, e grava `icons/g<game_id>.raw`, 36x36 RGBA como os das conquistas. O caminho só é aceito no formato `/Images/<número>.png`, no mesmo host de imagens do RA.
+- O gerenciador mostra esse ícone na lista de jogos. Sem o arquivo, continua o troféu do melhor tier obtido.
+- O `catalogo` continua só texto: o ícone chega quando o jogo é achado no cartão.
+

@@ -54,3 +54,16 @@ Critério de aceitação (seção 13): um desbloqueio real no jogo de teste disp
 - `ntrophy.log` e `journal.bin`;
 - foto ou vídeo do popup do desbloqueio real;
 - qual jogo, qual conquista e se o jogo ficou mais lento.
+
+## 6. Configuração e conjuntos grandes (D-039, D-040)
+
+1. Crie ou edite `PSP/COMMON/NTROPHY/config.ini` no PC (Bloco de Notas) e acrescente:
+   ```text
+   duration=8
+   position=1
+   ```
+2. Abra o jogo e aperte **L + R + ↓**. **Esperado:** o popup de teste aparece à direita e fica uns 8 s parado.
+3. Acrescente `off=ULUS10383`, abra o Midnight Club e confira no log `rc: jogo desligado no config.ini; plugin dormente`. Depois apague essa linha.
+4. Só se você tiver um jogo cujo `.set` passe de 128 KB (nenhum dos seus atuais passa; o maior é o LUMINES II, com 127 KB): abra o jogo. **Esperado:** `rc: conjunto ...` com o pico do heap, e depois de 5 s `rc: avaliacao iniciada`.
+5. Suspenda o PSP durante um popup de teste e retome. Anote se o popup continua, some ou trava.
+

@@ -78,7 +78,7 @@ static void push_test(int i)
         p[k] = 0;
     c.kind = k_tests[i].kind;
     c.tier = k_tests[i].tier;
-    c.lang = NT_LANG_PT;
+    c.lang = nt_ach_lang();
     const char *s = k_tests[i].title;
     for (int k = 0; s[k] != '\0' && k < NT_TITLE_MAX - 1; k++)
         c.title[k] = s[k];

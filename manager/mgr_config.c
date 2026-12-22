@@ -49,17 +49,47 @@ static void ini_load(mgr_config_t *c, const char *dev)
     free(t);
 }
 
+/*
+ * Reescreve position e lang e mantém as outras linhas (duration, off,
+ * ach_off e comentários), que o gerenciador ainda não edita (D-040).
+ */
 static int ini_save(const mgr_config_t *c, const char *dev)
 {
-    char p[96], text[128];
+    char p[96];
     mgr_path(p, sizeof p, dev, "/PSP/COMMON/NTROPHY/config.ini");
+    size_t old_len = 0;
+    char *old = mgr_read_file(p, 4096, &old_len);
+    size_t cap = 64 + old_len + 1;
+    char *text = malloc(cap);
+    if (text == NULL) {
+        free(old);
+        return -1;
+    }
     size_t n = 0;
     const char *head = "# NTrophy: lido pelo plugin\nposition=";
     for (const char *s = head; *s; s++) text[n++] = *s;
     text[n++] = (char)('0' + (c->position & 3));
     const char *l = c->lang == NT_LANG_EN ? "\nlang=en\n" : "\nlang=pt\n";
     for (const char *s = l; *s; s++) text[n++] = *s;
-    return mgr_write_file(p, text, n);
+    for (size_t i = 0; old != NULL && i < old_len; ) {
+        size_t a = i;
+        while (i < old_len && old[i] != '\n') i++;
+        size_t b = i;
+        if (i < old_len) i++;
+        if (b > a && old[b - 1] == '\r') b--;
+        const char *line = old + a;
+        size_t ll = b - a;
+        if (ll == 0 || (ll >= 9 && memcmp(line, "position=", 9) == 0) || (ll >= 5 && memcmp(line, "lang=", 5) == 0)
+            || (ll == 27 && memcmp(line, "# NTrophy: lido pelo plugin", 27) == 0))
+            continue;
+        memcpy(text + n, line, ll);
+        n += ll;
+        text[n++] = '\n';
+    }
+    free(old);
+    int r = mgr_write_file(p, text, n);
+    free(text);
+    return r;
 }
 
 /* --------------------------------------------------------- PROFILE.BIN */

@@ -70,14 +70,9 @@ static int split(char *p, char *end, char *f[MAX_FIELDS])
     return n;
 }
 
-int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
-                 void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
-                 nt_set_stats_t *stats)
+static void stats_reset(nt_set_game_t *game, nt_set_stats_t *stats)
 {
-    nt_set_stats_t local;
-    if (stats == 0)
-        stats = &local;
-    stats->lines = stats->achievements = stats->bad_lines = 0;
+    stats->lines = stats->achievements = stats->bad_lines = stats->too_long = 0;
     stats->has_game = 0;
     stats->version_ok = 1;
     if (game != 0) {
@@ -85,6 +80,74 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
         game->title[0] = game->hash[0] = '\0';
         game->set_version = 0;
     }
+}
+
+/*
+ * Uma linha [p, stop), sem o fim de linha. O byte em stop vira 0.
+ * Retorna -1 se a linha V declarar versão desconhecida.
+ */
+static int parse_line(char *p, char *stop, nt_set_game_t *game,
+                      void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
+                      nt_set_stats_t *stats)
+{
+    if (stop > p && stop[-1] == '\r')
+        stop--;
+    if (stop == p || *p == '#') {
+        *stop = '\0';
+        return 0;
+    }
+    stats->lines++;
+
+    char *f[MAX_FIELDS];
+    int n = split(p, stop, f);
+    const char *kind = f[0];
+    if (kind[0] == 'V' && kind[1] == '\0' && n == 2) {
+        uint32_t v;
+        if (parse_u32(f[1], &v) != 0 || v != NT_SET_VERSION) {
+            stats->version_ok = 0;
+            return -1;
+        }
+    } else if (kind[0] == 'G' && kind[1] == '\0' && n == 5) {
+        uint32_t id, ver;
+        if (parse_u32(f[1], &id) != 0 || id == 0 || parse_u32(f[4], &ver) != 0) {
+            stats->bad_lines++;
+            return 0;
+        }
+        if (game != 0) {
+            game->game_id = id;
+            copy_utf8(game->title, sizeof game->title, f[2]);
+            copy_utf8(game->hash, sizeof game->hash, f[3]);
+            game->set_version = ver;
+        }
+        stats->has_game = 1;
+    } else if (kind[0] == 'A' && kind[1] == '\0' && n == 7) {
+        nt_set_ach_t a;
+        if (parse_u32(f[1], &a.id) != 0 || a.id == 0 || parse_u32(f[2], &a.points) != 0
+            || a.points > 1000 || f[6][0] == '\0') {
+            stats->bad_lines++;
+            return 0;
+        }
+        copy_utf8(a.title, sizeof a.title, f[3]);
+        copy_badge(a.badge, sizeof a.badge, f[5]);
+        a.desc = f[4];
+        a.memaddr = f[6];
+        stats->achievements++;
+        if (on_ach != 0)
+            on_ach(user, &a);
+    } else {
+        stats->bad_lines++;
+    }
+    return 0;
+}
+
+int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
+                 void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
+                 nt_set_stats_t *stats)
+{
+    nt_set_stats_t local;
+    if (stats == 0)
+        stats = &local;
+    stats_reset(game, stats);
     if (buf == 0)
         return 0;
 
@@ -96,50 +159,68 @@ int nt_set_parse(char *buf, size_t len, nt_set_game_t *game,
         size_t stop = i;
         if (i < len)
             i++;   /* pula o '\n' */
-        if (stop > start && buf[stop - 1] == '\r')
-            stop--;
-        if (stop == start || buf[start] == '#')
-            continue;
-        stats->lines++;
+        if (parse_line(buf + start, buf + stop, game, on_ach, user, stats) != 0)
+            return -1;
+    }
+    return 0;
+}
 
-        char *f[MAX_FIELDS];
-        int n = split(buf + start, buf + stop, f);
-        const char *kind = f[0];
-        if (kind[0] == 'V' && kind[1] == '\0' && n == 2) {
-            uint32_t v;
-            if (parse_u32(f[1], &v) != 0 || v != NT_SET_VERSION) {
-                stats->version_ok = 0;
+int nt_set_parse_stream(nt_read_fn read, void *rd, char *line, size_t cap,
+                        nt_set_game_t *game,
+                        void (*on_ach)(void *user, const nt_set_ach_t *a), void *user,
+                        nt_set_stats_t *stats)
+{
+    nt_set_stats_t local;
+    if (stats == 0)
+        stats = &local;
+    stats_reset(game, stats);
+    if (read == 0 || line == 0 || cap < 2)
+        return -2;
+
+    size_t fill = 0;          /* bytes válidos em line */
+    int skipping = 0;         /* descartando o resto de uma linha longa demais */
+    int eof = 0;
+    while (!eof || fill > 0) {
+        if (!eof && fill < cap - 1) {
+            int max = (int)((cap - 1 - fill) > 0x7FFFFFFFu ? 0x7FFFFFFF : (cap - 1 - fill));
+            int n = read(rd, line + fill, max);
+            if (n < 0)
+                return -2;
+            if (n == 0)
+                eof = 1;
+            else if ((size_t)n > (size_t)max)
+                return -2;
+            else
+                fill += (size_t)n;
+        }
+        /* Processa as linhas completas. */
+        size_t start = 0, i = 0;
+        for (; i < fill; i++) {
+            if (line[i] != '\n' && line[i] != '\0')
+                continue;
+            if (skipping)
+                skipping = 0;
+            else if (parse_line(line + start, line + i, game, on_ach, user, stats) != 0)
                 return -1;
-            }
-        } else if (kind[0] == 'G' && kind[1] == '\0' && n == 5) {
-            uint32_t id, ver;
-            if (parse_u32(f[1], &id) != 0 || id == 0 || parse_u32(f[4], &ver) != 0) {
-                stats->bad_lines++;
-                continue;
-            }
-            if (game != 0) {
-                game->game_id = id;
-                copy_utf8(game->title, sizeof game->title, f[2]);
-                copy_utf8(game->hash, sizeof game->hash, f[3]);
-                game->set_version = ver;
-            }
-            stats->has_game = 1;
-        } else if (kind[0] == 'A' && kind[1] == '\0' && n == 7) {
-            nt_set_ach_t a;
-            if (parse_u32(f[1], &a.id) != 0 || a.id == 0 || parse_u32(f[2], &a.points) != 0
-                || a.points > 1000 || f[6][0] == '\0') {
-                stats->bad_lines++;
-                continue;
-            }
-            copy_utf8(a.title, sizeof a.title, f[3]);
-            copy_badge(a.badge, sizeof a.badge, f[5]);
-            a.desc = f[4];
-            a.memaddr = f[6];
-            stats->achievements++;
-            if (on_ach != 0)
-                on_ach(user, &a);
-        } else {
-            stats->bad_lines++;
+            start = i + 1;
+        }
+        if (start > 0) {
+            for (size_t k = start; k < fill; k++)
+                line[k - start] = line[k];
+            fill -= start;
+            continue;
+        }
+        if (eof) {
+            /* Última linha, sem '\n'. */
+            if (!skipping && fill > 0 && parse_line(line, line + fill, game, on_ach, user, stats) != 0)
+                return -1;
+            fill = 0;
+        } else if (fill == cap - 1) {
+            /* Linha maior que o buffer: descarta até o próximo '\n'. */
+            if (!skipping)
+                stats->too_long++;
+            skipping = 1;
+            fill = 0;
         }
     }
     return 0;

@@ -99,3 +99,18 @@ H  <md5 do RA, 32 hex minúsculos>  <game_id>
 O plugin lê em blocos de 1 KB (`nt_hashlist_lookup`), sem carregar o arquivo inteiro.
 
 Journal, tipo 3 (jogo identificado), payload de 52 bytes: serial (16 bytes, terminado em 0), hash (32 caracteres hex, sem terminador), game_id u32. A incorporação de troféus ignora; o gerenciador e o `pc_sync` acrescentam o serial ao `index.dat`. Leitores antigos pulam a entrada pelo tipo desconhecido.
+
+## config.ini
+
+Texto, uma chave por linha (`chave=valor`), em `PSP/COMMON/NTROPHY/`. Sem versão nem CRC: é editável à mão, e qualquer linha inválida só faz o plugin usar o padrão daquela chave (`core/src/nt_config.c`, testado em `tests/test_config.c`). Nunca guarda segredos.
+
+| Chave | Valores | Padrão | Quem escreve |
+| --- | --- | --- | --- |
+| `position` | 0 esquerda, 1 direita, 2 topo central, 3 base central | 0 | gerenciador |
+| `lang` | `pt`, `en` | `pt` | gerenciador |
+| `duration` | 2 a 10 (segundos do popup parado) | 4 | à mão, por enquanto |
+| `off` | serial do jogo, repetível | — | à mão, por enquanto |
+| `ach_off` | ID da conquista no RA, repetível, até 64 | — | à mão, por enquanto |
+
+O gerenciador reescreve só `position` e `lang` e mantém as outras linhas.
+

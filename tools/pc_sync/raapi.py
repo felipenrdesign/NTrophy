@@ -19,6 +19,7 @@ Só stdlib (urllib), para rodar sem instalar nada.
 import hashlib
 import ipaddress
 import json
+import re
 import ssl
 import time
 import urllib.error
@@ -178,6 +179,12 @@ class RAClient:
             if str(e).startswith("User already has"):
                 return {"Success": True, "AlreadyHad": True}
             raise
+
+    def game_icon_png(self, image_icon):
+        """Ícone do jogo (campo ImageIcon do PatchData, como "/Images/012345.png")."""
+        if not re.fullmatch(r"/Images/[0-9]{1,10}\.png", image_icon or ""):
+            raise RAError("ícone do jogo com caminho inesperado")
+        return self.get_bytes(self.image_host + image_icon)
 
     def badge_png(self, badge):
         return self.get_bytes(f"{self.image_host}/Badge/{badge}.png")

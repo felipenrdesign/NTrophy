@@ -367,7 +367,7 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         st = FakeRA.state
-        if self.path.startswith("/Badge/"):
+        if self.path.startswith("/Badge/") or self.path == "/Images/012345.png":
             st["badges"] = st.get("badges", 0) + 1   # antes de responder: sem corrida com o teste
             body = png(4, 4, 2, [bytes([1, 2, 3] * 4)] * 4)
             self.send_response(200)
@@ -402,7 +402,7 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
             return self.reply({"Success": True, "GameID": 3195 if q["m"] == st["hash"] else 0})
         if r == "patch":
             return self.reply({"Success": True, "PatchData": {
-                "ID": 3195, "Title": "Jogo de Teste", "ConsoleID": 41, "Achievements": [
+                "ID": 3195, "Title": "Jogo de Teste", "ConsoleID": 41, "ImageIcon": "/Images/012345.png", "Achievements": [
                     {"ID": 1, "Title": "A", "Description": "d", "Points": 5, "MemAddr": "0xH0001=1",
                      "BadgeName": "111", "Flags": 3},
                     {"ID": 2, "Title": "B", "Description": "d", "Points": 10, "MemAddr": "0xH0002=1",
@@ -432,7 +432,9 @@ class FakeRA(http.server.BaseHTTPRequestHandler):
         return self.reply({"Success": False, "Error": "?"}, 400)
 
 
-class SyncTest(unittest.TestCase):
+class _Fixture(unittest.TestCase):
+    """Servidor falso do RA, cartão temporário com uma ISO e credenciais isoladas."""
+
     @classmethod
     def setUpClass(cls):
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeRA)
@@ -463,7 +465,7 @@ class SyncTest(unittest.TestCase):
     def run_cli(self, *args):
         import importlib.util
         cli = importlib.util.spec_from_file_location(
-            "pc_sync_main", os.path.join(HERE, "..", "tools", "pc_sync", "__main__.py"))
+            "pc_sync_main", os.path.join(HERE, "..", "tools", "pc_sync", "cli.py"))
         mod = importlib.util.module_from_spec(cli)
         cli.loader.exec_module(mod)
         out = io.StringIO()
@@ -471,6 +473,7 @@ class SyncTest(unittest.TestCase):
             code = mod.main([self.root] + list(args) + ["--credenciais", self.cred], client=self.client)
         return code, out.getvalue()
 
+class SyncTest(_Fixture):
     def test_full_flow(self):
         stick = ntfiles.Stick(self.root)
         # Login: errado e certo. O token vai para o PROFILE.BIN, a senha não.
@@ -517,6 +520,9 @@ class SyncTest(unittest.TestCase):
             self.assertIn("I\tULUS10160\t3195\t3195.set", f.read())
         self.assertTrue(os.path.exists(os.path.join(stick.common, "icons", "111.raw")))
         self.assertEqual(os.path.getsize(os.path.join(stick.common, "icons", "222.raw")), 36 * 36 * 4)
+        self.assertEqual(os.path.getsize(os.path.join(stick.common, "icons", "g3195.raw")), 36 * 36 * 4)
+        with self.assertRaises(raapi.RAError):              # caminho fora de /Images/<n>.png
+            self.client.game_icon_png("/../SEPLUGINS/x.png")
         self.assertFalse(os.path.exists(os.path.join(stick.common, "journal.bin")))
         self.assertTrue(FakeRA.state["ua"].startswith("NTrophy/"))
 
@@ -627,6 +633,88 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(sync.seconds_since(t, 4600), 0)
         self.assertEqual(raapi.RAClient.award_signature(5, "u", False, 0), hashlib.md5(b"5u0").hexdigest())
         self.assertEqual(raapi.RAClient.award_signature(5, "u", False, 60), hashlib.md5(b"5u0560").hexdigest())
+
+
+class WebTest(_Fixture):
+    """Interface no navegador (tools/pc_sync/web.py): token, Host e os comandos."""
+
+    def setUp(self):
+        super().setUp()
+        import web
+        self.web = web
+        self.httpd, url, self.token, self.session = web.start_server(
+            client_factory=lambda: raapi.RAClient(host=self.url, image_host=self.url, timeout=5,
+                                                  sleep=lambda s: None),
+            cred_path=self.cred)
+        self.base = url.split("#")[0].rstrip("/")
+        self.assertIn("#t=" + self.token, url)
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        super().tearDown()
+
+    def call(self, path, body=None, token=True, host=None):
+        import urllib.request
+        import urllib.error
+        req = urllib.request.Request(self.base + path, data=None if body is None else json.dumps(body).encode())
+        if token:
+            req.add_header("X-NT-Token", self.token if token is True else token)
+        if host:
+            req.add_header("Host", host)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def wait(self):
+        import time
+        for _ in range(200):
+            st, body = self.call("/api/log?from=0")
+            d = json.loads(body)
+            if not d["running"] and d["code"] is not None:
+                return d
+            time.sleep(0.05)
+        self.fail("comando não terminou")
+
+    def test_page_and_guards(self):
+        st, page = self.call("/", token=False)
+        self.assertEqual(st, 200)
+        self.assertIn(b"X-NT-Token", page)
+        self.assertNotIn(self.token.encode(), page)          # o token não vai na página
+        self.assertEqual(self.call("/api/cards", token=False)[0], 403)
+        self.assertEqual(self.call("/api/cards", token="errado")[0], 403)
+        self.assertEqual(self.call("/api/cards", host="evil.example")[0], 403)   # DNS rebinding
+        self.assertEqual(self.call("/", token=False, host="evil.example")[0], 403)
+        self.assertEqual(self.call("/api/run", {"comando": "rm", "raiz": self.root})[0], 400)
+        self.assertEqual(self.call("/api/run", {"comando": "status"})[0], 400)
+        st, _ = self.call("/api/run", {"comando": "status", "raiz": self.root, "x": "a" * 5000})
+        self.assertEqual(st, 413)
+
+    def test_login_and_sync(self):
+        os.makedirs(os.path.join(self.root, "PSP", "COMMON"), exist_ok=True)
+        st, _ = self.call("/api/run", {"comando": "entrar", "raiz": self.root, "usuario": "felipe", "senha": "errada"})
+        self.assertEqual(st, 200)
+        d = self.wait()
+        self.assertNotEqual(d["code"], 0)
+        st, _ = self.call("/api/run", {"comando": "entrar", "raiz": self.root, "usuario": "felipe", "senha": "senha"})
+        d = self.wait()
+        self.assertEqual(d["code"], 0)
+        text = "\n".join(d["lines"])
+        self.assertIn("Login ok como Felipe", text)
+        self.assertNotIn("senha", text.replace("Senha", ""))   # a senha nunca aparece na saída
+        self.assertEqual(credentials.load(self.cred)["token"], "tok123")
+        self.call("/api/run", {"comando": "sincronizar", "raiz": self.root})
+        d = self.wait()
+        self.assertEqual(d["code"], 0)
+        self.assertIn("Nada foi enviado", "\n".join(d["lines"]))
+        self.assertEqual(self.call("/api/quit", {})[0], 200)
+
+    def test_cards(self):
+        old = self.web.os.name
+        self.assertIsInstance(self.web.find_cards(), list)
+        self.assertEqual(old, self.web.os.name)
 
 
 if __name__ == "__main__":
