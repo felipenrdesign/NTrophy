@@ -263,7 +263,7 @@ Detalhes em `docs/FORMATOS.md`.
 
 - Entram só os arquivos do `rc_runtime` (13 de `src/rcheevos/`, mais `src/rhash/md5.c` e `src/rc_util.c`), com `RC_NO_THREADS` e `NDEBUG`. Fora: `rc_client`, rede e hash de discos. O PRX foi de 38 KB para 124 KB, dentro do limite de 150 KB.
 - O plugin não tem libc de usuário. Funções de string e `snprintf` vêm do SysclibForKernel. `malloc`, `calloc`, `realloc` e `free` vêm de um heap de kernel do plugin (`plugin/rc_alloc.c`): 256 KB na PSP-1000 e 512 KB nos outros. `fmod` vem de `core/port/rc_psp_port.c`. As macros de ctype da newlib são trocadas por versões ASCII num header incluído à força em cada arquivo do rcheevos (`core/port/rc_psp_port.h`). As duas trocas são testadas no host contra a libc (`tests/test_port.c`).
-- **Heap menor quando falta memória (22/12/2026):** no PSP-3000, o heap de 512 KB não foi criado durante o jogo e o plugin ficou dormente. Agora o plugin tenta 512 KB, depois 256 KB e depois 128 KB (o pico medido é de 70 KB). O log mostra o erro, o tamanho obtido e a memória livre da partição 1. Se nem 128 KB couber, a próxima opção é outra partição, a decidir pelos números do log.
+- **Heap menor quando falta memória (22/12/2026):** no PSP-3000, o heap de 512 KB não foi criado na partição do kernel durante o jogo e o plugin ficou dormente. Agora cada partição é tentada com 512 KB, 256 KB e 128 KB (o pico medido é de 70 KB). A escolha da partição está em D-037.
 - O link do plugin usa `--start-group`, porque o rcheevos depende do pspkernel e do libgcc (ponto flutuante em software para `double`).
 - No host, o rcheevos fica fora do UBSan: `condset.c:236` usa `&((T*)0)->campo`, que o clang acusa. O ASan continua ligado.
 - O motor portável (`core/src/nt_ach.c`) recebe a leitura de memória e o aviso de desbloqueio por callbacks. O mesmo código roda no PSP e no simulador de host (`tests/test_ach_sim.c`), com RAM falsa e o rcheevos de verdade.
@@ -358,3 +358,12 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - O comando baixa o `hashlibrary` (hash → jogo, gravado em `hashes.dat`) e a lista `systemgames`, e depois o `patch` de cada jogo com conquistas, **uma requisição por segundo**, para não sobrecarregar o RA. Pode ser interrompido e retomado; `--atualizar` baixa de novo.
 - Para o catálogo servir sem rodar `jogos`, o plugin agora identifica o jogo sozinho quando o serial não está no `index.dat`: calcula o hash do RA lendo `disc0:/PSP_GAME/PARAM.SFO` e `SYSDIR/EBOOT.BIN` (até 64 MB, em blocos de 64 KB com pausa de 1 ms, como na seção 6 da especificação) e procura no `hashes.dat`. O log mostra o tempo do cálculo. Achando, grava uma entrada "jogo" no journal, e o gerenciador ou o `pc_sync` põem o serial no `index.dat`, para não calcular de novo.
 - Jogos PSN (EBOOT.PBP) não montam `disc0:`; para eles continua valendo o `pc_sync jogos`.
+
+## D-037 · Heap do plugin na partição 9 (M3)
+
+- **Problema:** no PSP-3000 com ARK, a partição do kernel (1) não teve 512 KB livres durante o jogo, e o rcheevos ficou sem heap.
+- **Opções:** (A) partição 9, a memória extra dos modelos 2000 em diante, onde o ARK põe o cache de ISO de 8 MB (ARK-4 `core/compat/psp/syspatch.c:237`); (B) partição 2, a memória de usuário, pelo topo, como o ARK faz em alocações pequenas (`core/systemctrl/src/oe_malloc.c:50`).
+- **Escolha:** A, escolhida pelo usuário. A partição 9 não tira memória do jogo. A B foi descartada porque pode quebrar jogos que usam quase toda a memória de usuário.
+- **Ordem:** fora da PSP-1000, partição 9 e depois a do kernel; na PSP-1000, só a do kernel. A do kernel continua como alternativa porque a partição 9 fica vazia quando o jogo usa memória alta (`core/compat/psp/high_mem.c`, `patch_partitions`) e porque o cache de ISO pode ocupá-la.
+- **Log:** a linha `rc: heap ...` diz o tamanho, a partição usada, o erro da partição 9 se ela recusou, e a memória livre das partições 9 e 1. Funções: `sceKernelPartitionMaxFreeMemSize` e `sceKernelPartitionTotalFreeMemSize` (pspsdk `src/kernel/pspsysmem_kernel.h:144,135`).
+- **A validar no hardware:** criação do heap na partição 9 com o cache de ISO ligado e desligado, e em um jogo com memória alta.
