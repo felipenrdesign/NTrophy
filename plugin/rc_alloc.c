@@ -31,16 +31,12 @@ static size_t g_used, g_peak, g_fails;
 /* Cabeçalho de 16 bytes antes de cada bloco: tamanho pedido (para realloc). */
 #define HDR 16u
 
-int nt_heap_init(unsigned *size)
+/* Tenta size e depois metades até NT_HEAP_MIN numa partição. */
+static int try_partition(int partition, unsigned *size)
 {
-    /*
-     * A partição do kernel pode não ter o tamanho pedido livre e contínuo
-     * durante o jogo (relato de 22/12/2026). Tenta metades até 128 KB, que
-     * cobre o pico medido de 70 KB (docs/TESTE_M3.md).
-     */
     int err = -1;
     for (unsigned s = *size; s >= NT_HEAP_MIN; s /= 2) {
-        g_heap = sceKernelCreateHeap(1 /* PSP_MEMORY_PARTITION_KERNEL */, s, 1, "ntrophy_heap");
+        g_heap = sceKernelCreateHeap(partition, s, 1, "ntrophy_heap");
         if (g_heap >= 0) {
             *size = s;
             return 0;
@@ -48,6 +44,31 @@ int nt_heap_init(unsigned *size)
         err = (int)g_heap;
     }
     return err;
+}
+
+int nt_heap_init(int model, unsigned *size, int *partition, int *err9)
+{
+    /*
+     * A partição do kernel não teve 512 KB livres durante o jogo no PSP-3000
+     * (relato de 22/12/2026). Do PSP-2000 em diante, o heap vai primeiro
+     * para a partição 9, a memória extra onde o ARK põe o cache de ISO
+     * (ARK-4 core/compat/psp/syspatch.c:237). Ela fica vazia quando o jogo
+     * usa memória alta, e por isso a partição do kernel continua como
+     * alternativa. Na PSP-1000 só existe a partição do kernel
+     * (docs/DECISOES.md, D-037).
+     */
+    unsigned want = *size;
+    *err9 = 0;
+    if (model != 0) {
+        *err9 = try_partition(NT_HEAP_PART_EXTRA, size);
+        if (*err9 == 0) {
+            *partition = NT_HEAP_PART_EXTRA;
+            return 0;
+        }
+        *size = want;
+    }
+    *partition = NT_HEAP_PART_KERNEL;
+    return try_partition(NT_HEAP_PART_KERNEL, size);
 }
 
 void nt_heap_free_mem(int partition, unsigned *max_block, unsigned *total)

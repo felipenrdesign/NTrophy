@@ -323,14 +323,27 @@ static void engine_log(void *user, const char *msg)
 
 /* ---------------------------------------------------------------- início */
 
-/*
- * Uma linha com o resultado do heap e a memória livre da partição do kernel
- * (1), para dimensionar o heap pelo que o hardware mostra.
- */
-static void log_heap(int err, unsigned size)
+/* Acrescenta "; particao N livre X KB, maior bloco Y KB". */
+static void line_free_mem(nt_line_t *l, int partition)
 {
     unsigned max_block, total;
-    nt_heap_free_mem(1, &max_block, &total);
+    nt_heap_free_mem(partition, &max_block, &total);
+    nt_line_str(l, "; particao ");
+    nt_line_uint(l, (uint32_t)partition);
+    nt_line_str(l, " livre ");
+    nt_line_uint(l, total / 1024);
+    nt_line_str(l, " KB, maior bloco ");
+    nt_line_uint(l, max_block / 1024);
+    nt_line_str(l, " KB");
+}
+
+/*
+ * Uma linha com o resultado do heap e a memória livre das partições, para
+ * dimensionar o heap pelo que o hardware mostra. A partição 9 só é
+ * consultada fora da PSP-1000, onde ela existe.
+ */
+static void log_heap(int model, int err, unsigned size, int partition, int err9)
+{
     nt_line_t l;
     nt_line_start(&l);
     if (err != 0) {
@@ -339,13 +352,16 @@ static void log_heap(int err, unsigned size)
     } else {
         nt_line_str(&l, "rc: heap ");
         nt_line_uint(&l, size / 1024);
-        nt_line_str(&l, " KB");
+        nt_line_str(&l, " KB na particao ");
+        nt_line_uint(&l, (uint32_t)partition);
     }
-    nt_line_str(&l, "; particao 1 livre ");
-    nt_line_uint(&l, total / 1024);
-    nt_line_str(&l, " KB, maior bloco ");
-    nt_line_uint(&l, max_block / 1024);
-    nt_line_str(&l, " KB");
+    if (err9 != 0) {
+        nt_line_str(&l, "; particao 9 recusou, erro ");
+        nt_line_hex(&l, (uint32_t)err9);
+    }
+    if (model != 0)
+        line_free_mem(&l, NT_HEAP_PART_EXTRA);
+    line_free_mem(&l, NT_HEAP_PART_KERNEL);
     if (err != 0)
         nt_line_str(&l, "; plugin dormente");
     nt_log_write(&l);
@@ -374,8 +390,9 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
 
     /* Heap: 256 KB na PSP-1000, 512 KB nos outros (ESPECIFICACAO.md, seção 2). */
     unsigned heap = (model == 0) ? 256u * 1024u : 512u * 1024u;
-    int herr = nt_heap_init(&heap);
-    log_heap(herr, heap);
+    int heap_part = 0, err9 = 0;
+    int herr = nt_heap_init(model, &heap, &heap_part, &err9);
+    log_heap(model, herr, heap, heap_part, err9);
     if (herr != 0)
         return 0;
     detect_cheats();
