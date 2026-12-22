@@ -1,6 +1,6 @@
 # Estado do projeto (para retomar numa nova sessão)
 
-Atualizado em 22/12/2026. Leia isto, depois `CLAUDE.md`, `docs/ESPECIFICACAO.md` e `docs/DECISOES.md` (D-001 a D-036).
+Atualizado em 22/12/2026 (segunda sessão). Leia isto, depois `CLAUDE.md`, `docs/ESPECIFICACAO.md` e `docs/DECISOES.md` (D-001 a D-036).
 
 ## Branches e PRs
 
@@ -9,30 +9,27 @@ Atualizado em 22/12/2026. Leia isto, depois `CLAUDE.md`, `docs/ESPECIFICACAO.md`
 | M0 Fundação | `m0-fundacao` | #1 | No `main`. Testado no PSP-3000, ARK 5.2.2. |
 | M1 Popup | `m1-popup` | #2 | No `main`. Desenho pela CPU (modo automático); limitações em D-027. |
 | M2 Dados | `m2-dados` | #3 | No `main`. Falta o teste de reset forçado no hardware (roteiro em `docs/TESTE_M3.md`, passo 5). |
-| M3 Detecção | `m3-deteccao` | #4 (base `main`) | Aberto. **Falta um desbloqueio real no PSP.** |
+| M3 Detecção | `m3-deteccao` | #4 (base `main`) | Aberto. No PSP: conjunto carregado, heap na partição 9 (D-037), popup e journal ok. **Falta um desbloqueio real** (o único foi o aviso do RA, agora ignorado, D-038) e a medição sem preempção. |
 | M4 Gerenciador | `m4-gerenciador` | #5 (base `m3-deteccao`) | Aberto. Testado no PSP: nomes e velocidade ok (D-032, D-033). |
-| M5 Sync por PC | `m5-sync-pc` | #6 (base `m4-gerenciador`) | Aberto. Testado só contra RA falso; falta teste com conta de teste do RA (`docs/TESTE_M5.md`). Inclui a revisão de segurança (D-035) e o catálogo só texto (D-036). |
+| M5 Sync por PC | `m5-sync-pc` | #6 (base `m4-gerenciador`) | Aberto. Login, catálogo (372 conjuntos) e `jogos` funcionaram contra o RA real. Envio não testado de propósito: espera a aprovação do RA. |
+| M6 Sync no PSP | `m6-sync-psp` | — (base `m5-sync-pc`) | Planejamento em `docs/PLANO_M6.md`, aguardando duas decisões. |
 
 Os PRs estão encadeados: juntar na ordem #4, #5, #6.
 
 ## Último pacote do CI
 
-Workflow `build`, run 50914632329 (commit do catálogo, branch `m5-sync-pc`). Artefato `ntrophy-psp-<commit>` com `seplugins/ntrophy.prx` (127 KB), `PSP/GAME/NTrophy/EBOOT.PBP` e `pc/` (conversor, ntdump, pc_sync).
+Workflow `build`, run 50987559003 (commit `0c070a0`, branch `m5-sync-pc`), artefato `ntrophy-psp-0c070a0…`.
 
 ## Pendências com o usuário
 
-1. **Teste do M3** no PSP: desbloqueio real, agora usando `pc_sync jogos` ou `catalogo` em vez do conversor manual.
-2. **Teste do M5** com uma conta de teste do RA.
-3. **Print público:** `docs/relatos/2026-12-22_inicio_sem_nomes.bmp` mostra o usuário do RA num repositório público. Perguntado se deve sair só da versão atual ou também do histórico (reescrever histórico exige confirmação explícita).
-4. **Decisões do M6.1** (perguntadas, sem resposta ainda):
-   - Entropia do TLS: gerador KIRK por um módulo kernel pequeno carregado pelo gerenciador via KUBridge do ARK (`kuKernelLoadModule`, `third_party/ark4/common/include/kubridge.h:48`) — **recomendado**; ou só fontes de modo usuário.
-   - Certificados: o CI (que tem internet) busca a cadeia atual de `retroachievements.org`; o pacote embute as raízes e aceita um `cacert.pem` no cartão para atualizar.
+1. **Teste do M3:** desbloqueio real no Midnight Club L.A. Remix (ULUS10383) com o pacote acima, e a linha de 60 s com o custo sem preempção.
+2. **Print público** com o usuário do RA (`docs/relatos/2026-12-22_inicio_sem_nomes.bmp`): tirar só da versão atual ou também do histórico.
+3. **Decisões do M6** (entropia e certificados): `docs/PLANO_M6.md`.
+4. **Limite de 128 KB do `.set` no plugin:** cerca de 40 dos 372 conjuntos do catálogo passam disso (até 761 KB) e ficariam dormentes.
 
-## Plano do M6 (aguardando as decisões acima)
+## Plano do M6
 
-- **M6.1 Conexão:** `sceUtilityNetconf` para escolher o Wi-Fi, mbedTLS 3.6 (`third_party/mbedtls`) compilado para o EBOOT, TLS 1.2 com verificação, NTP se o ano estiver errado, tela "Testar conexão" com tempo do handshake e memória.
-- **M6.2 Conta e conjuntos:** login pelo OSK, token cifrado (AES-GCM) com chave derivada do OpenPSID (`sceOpenPSIDGetOpenPSID`, pspsdk `src/openpsid/pspopenpsid.h:24`); Web API Key na mesma cifra; download de conjuntos e ícones pelo `rc_api_*`.
-- **M6.3 Envio e amigos:** envio com as regras de `tools/pc_sync/sync.py`; amigos por `getfriendlist` (só token, `third_party/rcheevos/src/rapi/rc_api_user.c`); comparação por jogo exige a Web API Key.
+Em `docs/PLANO_M6.md`.
 
 ## Ambiente desta sandbox (para quem continuar aqui)
 
