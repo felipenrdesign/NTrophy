@@ -21,6 +21,12 @@
  *  - Hash do RA de disco: MD5 de PSP_GAME/PARAM.SFO + PSP_GAME/SYSDIR/EBOOT.BIN
  *    (cada um até 64 MB), rcheevos src/rhash/hash_disc.c:1021-1070. O ARK monta
  *    UMD e ISO/CSO em disc0:. md5_* de src/rhash/md5.h (já no nt_rcheevos).
+ *  - sceKernelReferThreadRunStatus e SceKernelThreadRunStatus (contadores
+ *    de preempção): pspsdk src/user/pspthreadman.h:122-133,463;
+ *    ThreadManForKernel 0xFFC36A14 (src/kernel/ThreadManForKernel.S:396).
+ *    sceKernelGetThreadId: pspthreadman.h:401, 0x293B45B8 (.S:360). O ARK
+ *    não remapeia o ThreadManForKernel no 6.60 (nid_660_data.c não o cita),
+ *    como já acontece com sceKernelGetSystemTimeWide.
  *  - Mapa de memória do RA para o PSP: rcheevos
  *    src/rcheevos/consoleinfo.c:826-831 (docs/DECISOES.md, D-002).
  */
@@ -59,6 +65,15 @@ static uint32_t g_game_id;
 
 /* Custo da avaliação. */
 static uint32_t g_eval_frames, g_eval_sum, g_eval_max, g_eval_last_log;
+/*
+ * Custo real da avaliação: só quadros em que a thread não foi interrompida
+ * (sem preempção) e sem desbloqueio, que grava no Memory Stick. O tempo de
+ * relógio inclui o jogo rodando no meio (relato de 22/12/2026).
+ */
+static uint32_t g_pure_frames, g_pure_sum, g_pure_max;
+static uint32_t g_unlock_frames, g_unlock_max;
+static SceUID g_eval_thid = -1;
+static int g_unlocked_now;
 
 const char *nt_dev(void)
 {
@@ -250,13 +265,21 @@ static int game_serial(char out[NT_SERIAL_MAX])
 static int md5_file(md5_state_t *md5, const char *p, uint8_t *buf, int bufsize)
 {
     SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
-    if (fd < 0)
+    if (fd < 0) {
+        logs("rc: hash: nao abriu ", p);
+        nt_line_t l;
+        nt_line_start(&l);
+        nt_line_str(&l, "rc: hash: erro ");
+        nt_line_hex(&l, (uint32_t)fd);
+        nt_log_write(&l);
         return -1;
+    }
     uint32_t left = 64u * 1024u * 1024u;
     for (;;) {
         int n = sceIoRead(fd, buf, (SceSize)(left < (uint32_t)bufsize ? left : (uint32_t)bufsize));
         if (n < 0) {
             sceIoClose(fd);
+            logs("rc: hash: erro de leitura em ", p);
             return -1;
         }
         if (n == 0)
@@ -389,6 +412,7 @@ static void copy_title(char *dst, const char *src)
 static void on_unlock(void *user, const nt_ach_engine_t *e, const nt_ach_info_t *a, int platinum)
 {
     (void)user;
+    g_unlocked_now = 1;
     nt_popup_content_t c;
     memset(&c, 0, sizeof c);
     c.lang = NT_LANG_PT;
@@ -601,13 +625,31 @@ void nt_ach_tick(void)
 {
     if (!g_active)
         return;
+    if (g_eval_thid < 0)
+        g_eval_thid = sceKernelGetThreadId();
+    SceKernelThreadRunStatus s0, s1;
+    s0.size = s1.size = sizeof s0;
+    int ok = sceKernelReferThreadRunStatus(g_eval_thid, &s0) == 0;
+    g_unlocked_now = 0;
     uint32_t t0 = sceKernelGetSystemTimeLow();
     nt_ach_frame(&g_engine);
     uint32_t dt = sceKernelGetSystemTimeLow() - t0;
+    ok = ok && sceKernelReferThreadRunStatus(g_eval_thid, &s1) == 0;
     g_eval_frames++;
     g_eval_sum += dt;
     if (dt > g_eval_max)
         g_eval_max = dt;
+    if (g_unlocked_now) {
+        g_unlock_frames++;
+        if (dt > g_unlock_max)
+            g_unlock_max = dt;
+    } else if (ok && s0.intrPreemptCount == s1.intrPreemptCount
+               && s0.threadPreemptCount == s1.threadPreemptCount) {
+        g_pure_frames++;
+        g_pure_sum += dt;
+        if (dt > g_pure_max)
+            g_pure_max = dt;
+    }
 }
 
 void nt_ach_log_periodic(void)
@@ -627,11 +669,23 @@ void nt_ach_log_periodic(void)
     nt_line_uint(&l, g_eval_frames ? g_eval_sum / g_eval_frames : 0);
     nt_line_str(&l, " us, max ");
     nt_line_uint(&l, g_eval_max);
-    nt_line_str(&l, " us, progresso ");
+    nt_line_str(&l, " us; sem preempcao ");
+    nt_line_uint(&l, g_pure_frames);
+    nt_line_str(&l, " quadros, media ");
+    nt_line_uint(&l, g_pure_frames ? g_pure_sum / g_pure_frames : 0);
+    nt_line_str(&l, " us, max ");
+    nt_line_uint(&l, g_pure_max);
+    nt_line_str(&l, " us; com desbloqueio ");
+    nt_line_uint(&l, g_unlock_frames);
+    nt_line_str(&l, ", max ");
+    nt_line_uint(&l, g_unlock_max);
+    nt_line_str(&l, " us; progresso ");
     nt_line_uint(&l, got);
     nt_line_str(&l, "/");
     nt_line_uint(&l, total);
     nt_log_write(&l);
     g_eval_frames = g_eval_sum = g_eval_max = 0;
+    g_pure_frames = g_pure_sum = g_pure_max = 0;
+    g_unlock_frames = g_unlock_max = 0;
     g_eval_last_log = now;
 }
