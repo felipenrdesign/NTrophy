@@ -41,6 +41,10 @@ def normalize_serial(serial):
     return re.sub(r"[-\s]", "", serial).upper()
 
 
+# Aviso de emulador que o servidor do RA injeta (rcheevos src/rc_client.c:25).
+RA_WARNING_ID = 101000001
+
+
 def convert(data):
     """Retorna (game_id, texto do .set, quantidade de conquistas)."""
     game_id = int(data.get("ID") or data.get("GameID") or 0)
@@ -57,7 +61,7 @@ def convert(data):
     for a in achievements:
         flags = int(a.get("Flags") or CORE_FLAGS)
         memaddr = clean(a.get("MemAddr"))
-        if flags != CORE_FLAGS or not memaddr:
+        if flags != CORE_FLAGS or not memaddr or int(a.get("ID") or 0) == RA_WARNING_ID:
             continue
         rows.append((int(a.get("DisplayOrder") or 0), int(a["ID"]), int(a.get("Points") or 0),
                      clean(a.get("Title")), clean(a.get("Description")),

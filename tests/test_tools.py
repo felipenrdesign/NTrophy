@@ -49,6 +49,16 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("\t00000\t0xH000100=5", text)
         self.assertNotIn("..", text)
 
+    def test_ra_warning_dropped(self):
+        # O servidor do RA injeta esta conquista quando não reconhece o emulador.
+        data = json.loads(json.dumps(SAMPLE))
+        data["Achievements"]["w"] = {"ID": 101000001, "Title": "Warning: Unknown Emulator",
+                                     "Description": "x", "Points": 0, "Flags": 3,
+                                     "BadgeName": "00000", "MemAddr": "1=1"}
+        _, text, count = conv.convert(data)
+        self.assertEqual(count, 2)
+        self.assertNotIn("101000001", text)
+
     def test_wrong_console(self):
         with self.assertRaises(ValueError):
             conv.convert(dict(SAMPLE, ConsoleID=7))

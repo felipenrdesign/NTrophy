@@ -207,5 +207,13 @@ int main(void)
     NT_CHECK(nt_store_init(&st, &p, SAVE, COMMON, work, sizeof work, recs, 10) == NT_E_ARG);
 
     fakefs_free(&fs);
+
+    /* Aviso de emulador do RA gravado por um plugin antigo: nunca vira troféu. */
+    fakefs_init(&fs);
+    fakefs_put(&fs, P(COMMON, "journal.bin"), jbuf, journal(14204, NT_RA_WARNING_ID, 1));
+    NT_CHECK(incorporate(&fs, &rep) == NT_OK);
+    NT_CHECK(rep.merge.added == 0 && rep.merge.test_ignored == 1);
+    NT_CHECK(loaded(&fs, NULL) == 0);
+    fakefs_free(&fs);
     return NT_TEST_RESULT();
 }

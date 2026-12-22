@@ -36,7 +36,7 @@ def seconds_since(trophy, now_rtc):
 
 
 def is_pending(t):
-    return (t.game_id != 0 and t.ach_id != ntfiles.PLATINUM
+    return (t.game_id != 0 and t.ach_id not in (ntfiles.PLATINUM, ntfiles.RA_WARNING_ID)
             and not t.flags & (ntfiles.SYNCED | ntfiles.ASSISTED | ntfiles.REJECTED))
 
 
