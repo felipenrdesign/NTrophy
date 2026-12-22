@@ -427,6 +427,34 @@ static void engine_log(void *user, const char *msg)
 
 /* ---------------------------------------------------------------- início */
 
+/*
+ * Uma linha com o resultado do heap e a memória livre da partição do kernel
+ * (1), para dimensionar o heap pelo que o hardware mostra.
+ */
+static void log_heap(int err, unsigned size)
+{
+    unsigned max_block, total;
+    nt_heap_free_mem(1, &max_block, &total);
+    nt_line_t l;
+    nt_line_start(&l);
+    if (err != 0) {
+        nt_line_str(&l, "rc: heap nao criado, erro ");
+        nt_line_hex(&l, (uint32_t)err);
+    } else {
+        nt_line_str(&l, "rc: heap ");
+        nt_line_uint(&l, size / 1024);
+        nt_line_str(&l, " KB");
+    }
+    nt_line_str(&l, "; particao 1 livre ");
+    nt_line_uint(&l, total / 1024);
+    nt_line_str(&l, " KB, maior bloco ");
+    nt_line_uint(&l, max_block / 1024);
+    nt_line_str(&l, " KB");
+    if (err != 0)
+        nt_line_str(&l, "; plugin dormente");
+    nt_log_write(&l);
+}
+
 /* Conta as linhas "A\t" para dimensionar a tabela. */
 static uint32_t count_achievements(const char *buf, size_t len)
 {
@@ -450,10 +478,10 @@ int nt_ach_start(int model, nt_overlay_t *ov, const char *dev)
 
     /* Heap: 256 KB na PSP-1000, 512 KB nos outros (ESPECIFICACAO.md, seção 2). */
     unsigned heap = (model == 0) ? 256u * 1024u : 512u * 1024u;
-    if (nt_heap_init(heap) != 0) {
-        logs("rc: heap nao criado; plugin dormente", NULL);
+    int herr = nt_heap_init(&heap);
+    log_heap(herr, heap);
+    if (herr != 0)
         return 0;
-    }
     detect_cheats();
 
     char serial[NT_SERIAL_MAX];

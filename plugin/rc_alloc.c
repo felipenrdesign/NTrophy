@@ -13,6 +13,9 @@
  *    (nid_660_data.c:28)
  *  - sceKernelFreeHeapMemory: pspsysmem_kernel.h:202, 0x7B749390
  *    (nid_660_data.c:30)
+ *  - sceKernelPartitionMaxFreeMemSize e sceKernelPartitionTotalFreeMemSize:
+ *    pspsysmem_kernel.h:144,135; SysMemForKernel 0xE6581468 e 0x9697CD32
+ *    (SysMemForKernel.S:44,47), remapeados no 6.60 (nid_660_data.c:33,34)
  *  - PSP_MEMORY_PARTITION_KERNEL = 1: src/user/pspsysmem.h
  */
 #include <pspkernel.h>
@@ -28,10 +31,29 @@ static size_t g_used, g_peak, g_fails;
 /* Cabeçalho de 16 bytes antes de cada bloco: tamanho pedido (para realloc). */
 #define HDR 16u
 
-int nt_heap_init(unsigned size)
+int nt_heap_init(unsigned *size)
 {
-    g_heap = sceKernelCreateHeap(1 /* PSP_MEMORY_PARTITION_KERNEL */, size, 1, "ntrophy_heap");
-    return g_heap < 0 ? (int)g_heap : 0;
+    /*
+     * A partição do kernel pode não ter o tamanho pedido livre e contínuo
+     * durante o jogo (relato de 22/12/2026). Tenta metades até 128 KB, que
+     * cobre o pico medido de 70 KB (docs/TESTE_M3.md).
+     */
+    int err = -1;
+    for (unsigned s = *size; s >= NT_HEAP_MIN; s /= 2) {
+        g_heap = sceKernelCreateHeap(1 /* PSP_MEMORY_PARTITION_KERNEL */, s, 1, "ntrophy_heap");
+        if (g_heap >= 0) {
+            *size = s;
+            return 0;
+        }
+        err = (int)g_heap;
+    }
+    return err;
+}
+
+void nt_heap_free_mem(int partition, unsigned *max_block, unsigned *total)
+{
+    *max_block = (unsigned)sceKernelPartitionMaxFreeMemSize(partition);
+    *total = (unsigned)sceKernelPartitionTotalFreeMemSize(partition);
 }
 
 void nt_heap_stats(unsigned *used, unsigned *peak, unsigned *fails)
