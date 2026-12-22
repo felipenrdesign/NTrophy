@@ -7,10 +7,22 @@ target_link_libraries(ntrophy_manager PRIVATE
     pspgu psputility psprtc psppower pspdebug pspdisplay pspge pspctrl
 )
 
-# create_pbp_file vem de psp/share/CreatePBP.cmake do pspdev.
+# Imagens do EBOOT no XMB (opcionais): assets/eboot/ICON0.PNG (144x80) e
+# PIC1.PNG (480x272). Sem elas, o XMB mostra o ícone padrão.
+set(NT_EBOOT_IMAGES "")
+if(EXISTS ${PROJECT_SOURCE_DIR}/assets/eboot/ICON0.PNG)
+    list(APPEND NT_EBOOT_IMAGES ICON_PATH ${PROJECT_SOURCE_DIR}/assets/eboot/ICON0.PNG)
+endif()
+if(EXISTS ${PROJECT_SOURCE_DIR}/assets/eboot/PIC1.PNG)
+    list(APPEND NT_EBOOT_IMAGES BACKGROUND_PATH ${PROJECT_SOURCE_DIR}/assets/eboot/PIC1.PNG)
+endif()
+
+# create_pbp_file vem de psp/share/CreatePBP.cmake do pspdev (pspsdk
+# src/base/CreatePBP.cmake: ICON_PATH e BACKGROUND_PATH).
 create_pbp_file(
     TARGET ntrophy_manager
     TITLE "NTrophy"
-    VERSION 00.01
+    VERSION 00.90
     OUTPUT_DIR ${CMAKE_BINARY_DIR}/out/PSP/GAME/NTrophy
+    ${NT_EBOOT_IMAGES}
 )

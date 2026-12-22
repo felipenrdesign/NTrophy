@@ -4,21 +4,11 @@ Atualizado em 22/12/2026 (segunda sessão). Leia isto, depois `CLAUDE.md`, `docs
 
 ## Branches e PRs
 
-| Marco | Branch | PR | Situação |
-| --- | --- | --- | --- |
-| M0 Fundação | `m0-fundacao` | #1 | No `main`. Testado no PSP-3000, ARK 5.2.2. |
-| M1 Popup | `m1-popup` | #2 | No `main`. Desenho pela CPU (modo automático); limitações em D-027. |
-| M2 Dados | `m2-dados` | #3 | No `main`. Falta o teste de reset forçado no hardware (roteiro em `docs/TESTE_M3.md`, passo 5). |
-| M3 Detecção | `m3-deteccao` | #4 (base `main`) | Aberto. No PSP: conjunto carregado, heap na partição 9 (D-037), popup e journal ok. **Falta um desbloqueio real** (o único foi o aviso do RA, agora ignorado, D-038) e a medição sem preempção. |
-| M4 Gerenciador | `m4-gerenciador` | #5 (base `m3-deteccao`) | Aberto. Testado no PSP: nomes e velocidade ok (D-032, D-033). |
-| M5 Sync por PC | `m5-sync-pc` | #6 (base `m4-gerenciador`) | Aberto. Login, catálogo (372 conjuntos) e `jogos` funcionaram contra o RA real. Envio não testado de propósito: espera a aprovação do RA. |
-| Plugin completo e sync no navegador | `m6-sync-psp` | #7 (base `m5-sync-pc`) | `.set` em fluxo e heap de 1 MB (D-039), `config.ini` no plugin (D-040), interface no navegador e executáveis do `pc_sync` (D-041). Plano do M6 em `docs/PLANO_M6.md`, aguardando duas decisões. |
-
-Os PRs estão encadeados: juntar na ordem #4, #5, #6.
+M0 a M5, o plugin completo e o `pc_sync` no navegador estão no `main` (PRs #1 a #7). A preparação do lançamento está na branch `lancamento-v0.9` (README para usuários, `docs/INSTALAR.md`, release automática por tag, versão 0.9.0).
 
 ## Último pacote do CI
 
-Workflow `build`, run 50987559003 (commit `0c070a0`, branch `m5-sync-pc`), artefato `ntrophy-psp-0c070a0…`.
+Releases: tag `v*` no `main` (docs/DESENVOLVIMENTO.md, "Publicar uma versão").
 
 ## Pendências com o usuário
 

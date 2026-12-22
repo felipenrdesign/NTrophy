@@ -1,41 +1,57 @@
-# PSPTrophy (NTrophy)
+# NTrophy
 
-Sistema de troféus para PSP com ARK que usa as conquistas do RetroAchievements, funciona offline e sincroniza depois. A especificação completa está em [docs/ESPECIFICACAO.md](docs/ESPECIFICACAO.md).
+Troféus no estilo do PS3 para o PSP, com as conquistas do [RetroAchievements](https://retroachievements.org). Funciona offline: o troféu fica gravado no Memory Stick na hora e é sincronizado depois, pelo PC.
 
-**Estado:** marco M0 (fundação). O plugin e o gerenciador compilam e só provam que carregam. Ainda não há popup, detecção nem sincronização.
+![Popup de troféu nas quatro posições](docs/popup/posicoes.png)
 
-O projeto não é afiliado ao RetroAchievements nem à Sony.
+> **Beta.** A detecção ainda está sendo validada em jogos reais e o envio ao RetroAchievements fica desligado até a aprovação da equipe do RA.
 
-## Estrutura
+## Download
 
-```text
-core/          C11 portável: formatos, journal, fila, popup, tiers
-third_party/   rcheevos, mbedtls, stb, ARK-4 (submódulos fixados)
-plugin/        PRX de kernel
-manager/       EBOOT.PBP
-tools/         sync de PC, geradores, fetch_refs.sh
-tests/         testes de host (CTest + ASan/UBSan)
-assets/        fonte, ícones, PARAM.SFO
-docs/          especificação, decisões, roteiros de teste
-```
+Baixe a versão mais recente em **[Releases](https://github.com/felipenrdesign/PSPTrophy/releases)**:
 
-## Build
+- `NTrophy-<versão>-PSP.zip`: plugin e gerenciador, para o Memory Stick;
+- `ntrophy-sync`: programa de sincronização para Windows, Linux ou macOS (abre no navegador).
 
-```bash
-git clone --recurse-submodules https://github.com/felipenrdesign/PSPTrophy.git
+## Instalação rápida
 
-# host: build e testes
-cmake -S . -B build-host -DNTROPHY_HOST=ON
-cmake --build build-host && ctest --test-dir build-host --output-on-failure
+1. Extraia o `NTrophy-<versão>-PSP.zip` na raiz do Memory Stick.
+2. Acrescente ao `SEPLUGINS/PLUGINS.TXT`:
+   ```text
+   game, ms0:/SEPLUGINS/ntrophy.prx, on
+   ```
+3. No PC, abra o `ntrophy-sync`, entre com a conta do RetroAchievements e clique em **Baixar catálogo** e **Sincronizar**.
+4. Jogue. Os troféus aparecem no jogo e no gerenciador (**Jogo › Memory Stick › NTrophy**).
 
-# psp: com Docker
-docker build -t ntrophy-build .
-docker run --rm -v "$PWD":/src -w /src ntrophy-build \
-  sh -c "psp-cmake -S . -B build-psp && cmake --build build-psp"
-```
+Tutorial completo, com configuração e solução de problemas: **[docs/INSTALAR.md](docs/INSTALAR.md)**.
 
-O build PSP gera `build-psp/out/` no layout da raiz do Memory Stick. O CI do GitHub publica o mesmo conteúdo como artefato `ntrophy-psp-<commit>` em cada push.
+## Requisitos
 
-## Testar no PSP
+- PSP com o CFW ARK-4. Testado no PSP-3000; os outros modelos devem funcionar, mas ainda não foram testados.
+- Jogos de PSP (UMD, ISO ou CSO) com conjunto de conquistas no RetroAchievements.
+- Um PC com Windows, Linux ou macOS para baixar as conquistas. Serve também para o PSP Street, que não tem Wi-Fi.
 
-Siga [docs/TESTE_M0.md](docs/TESTE_M0.md).
+## O gerenciador
+
+| | |
+| --- | --- |
+| ![Início](docs/gerenciador/1_inicio.png) | ![Jogo](docs/gerenciador/2_jogo.png) |
+| ![Troféu](docs/gerenciador/4_trofeu.png) | ![Recentes](docs/gerenciador/6_recentes.png) |
+
+Imagens geradas pelo renderizador do gerenciador no PC; no PSP a tela é a mesma.
+
+## Limitações
+
+- O popup é desenhado pela CPU e pode piscar levemente em jogos de buffer único.
+- Sem modo hardcore, placares ou rich presence.
+- Sincronização pelo Wi-Fi do PSP fica para uma próxima versão.
+
+## Desenvolvimento
+
+Build, testes e estrutura do código: [docs/DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).
+
+## Licença e créditos
+
+- [rcheevos](https://github.com/RetroAchievements/rcheevos) (MIT), [stb](https://github.com/nothings/stb) (domínio público), headers do [ARK-4](https://github.com/PSP-Archive/ARK-4), fonte M PLUS 1p (SIL OFL 1.1, `assets/fonts/OFL-MPLUS1p.txt`).
+
+O NTrophy não é afiliado ao RetroAchievements nem à Sony. PSP é marca da Sony Interactive Entertainment.

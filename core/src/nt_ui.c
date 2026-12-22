@@ -1,4 +1,5 @@
 #include "nt/nt_ui.h"
+#include "nt/nt_version.h"
 
 #include <string.h>
 
@@ -759,7 +760,7 @@ static void draw_about(nt_ui_t *ui, const nt_canvas_t *cv)
 {
     title_bar(ui, cv, T("Sobre", "About"));
     static const char *const pt[] = {
-        "NTrophy " "0.0.1" ": troféus para o PSP com as conquistas do RetroAchievements.",
+        "NTrophy " NT_VERSION_STRING ": troféus para o PSP com as conquistas do RetroAchievements.",
         "Não é afiliado ao RetroAchievements nem à Sony.",
         "",
         "Conquistas: RetroAchievements.org. rcheevos (MIT), stb (domínio público),",
@@ -768,7 +769,7 @@ static void draw_about(nt_ui_t *ui, const nt_canvas_t *cv)
         "Código: github.com/felipenrdesign/PSPTrophy",
     };
     static const char *const en[] = {
-        "NTrophy " "0.0.1" ": PSP trophies powered by RetroAchievements.",
+        "NTrophy " NT_VERSION_STRING ": PSP trophies powered by RetroAchievements.",
         "Not affiliated with RetroAchievements or Sony.",
         "",
         "Achievements: RetroAchievements.org. rcheevos (MIT), stb (public domain),",
