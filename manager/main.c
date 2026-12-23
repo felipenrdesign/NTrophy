@@ -20,6 +20,10 @@
  *  - sceCtrlReadBufferPositive, PSP_CTRL_*: src/ctrl/pspctrl.h:53-77
  *  - scePowerGetCpuClockFrequencyInt: src/power/psppower.h:189
  *  - sceRtcGetCurrentClockLocalTime / sceRtcGetTime_t: src/rtc/psprtc.h:63,237
+ *  - Diálogo de Wi-Fi: sceUtilityNetconfInitStart, Update, GetStatus,
+ *    ShutdownStart e pspUtilityNetconfData com PSP_NETCONF_ACTION_CONNECTAP:
+ *    src/utility/psputility_netconf.h:23,34-43,51-73; mesma sequência de
+ *    samples/utility/netdialog/main.c:193-240
  *  - Dispositivo: o EBOOT roda de onde foi aberto. "ms0:" se tiver a pasta
  *    PSP, senão "ef0:" (memória interna do PSP Go). Assim não precisa do
  *    modelo, que em modo usuário exige o KUBridge do ARK.
@@ -30,6 +34,7 @@
 #include <pspgu.h>
 #include <psprtc.h>
 #include <psputility.h>
+#include <psputility_netconf.h>
 #include <psppower.h>
 #include <pspiofilemgr.h>
 #include <stdlib.h>
@@ -313,6 +318,84 @@ static void save_config(void)
     apply_config_to_ui();
 }
 
+/* ------------------------------------------------------------ Wi-Fi */
+
+static int g_net_testing;
+
+int mgr_netconf(void)
+{
+    pspUtilityNetconfData data;
+    memset(&data, 0, sizeof data);
+    data.base.size = sizeof data;
+    sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &data.base.language);
+    sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_BUTTON_SWAP, &data.base.buttonSwap);
+    data.base.graphicsThread = 17;
+    data.base.accessThread = 19;
+    data.base.fontThread = 18;
+    data.base.soundThread = 16;
+    data.action = PSP_NETCONF_ACTION_CONNECTAP;
+    struct pspUtilityNetconfAdhoc adhoc;
+    memset(&adhoc, 0, sizeof adhoc);
+    data.adhocparam = &adhoc;
+    if (sceUtilityNetconfInitStart(&data) < 0)
+        return -1;
+    for (int running = 1; running && !g_exit; ) {
+        sceGuStart(GU_DIRECT, g_list);
+        sceGuClearColor(0xFF120D0B);
+        sceGuClear(GU_COLOR_BUFFER_BIT);
+        sceGuFinish();
+        sceGuSync(0, 0);
+        switch (sceUtilityNetconfGetStatus()) {
+        case PSP_UTILITY_DIALOG_VISIBLE: sceUtilityNetconfUpdate(1); break;
+        case PSP_UTILITY_DIALOG_QUIT: sceUtilityNetconfShutdownStart(); break;
+        case PSP_UTILITY_DIALOG_FINISHED:
+        case PSP_UTILITY_DIALOG_NONE: running = 0; break;
+        default: break;
+        }
+        sceDisplayWaitVblankStart();
+        sceGuSwapBuffers();
+    }
+    return mgr_net_connected() ? 0 : -1;
+}
+
+static void net_test(void)
+{
+    int r = mgr_net_init();
+    if (r < 0) {
+        static char e[64];
+        mgr_textf(e, sizeof e, "Rede indisponível (0x%08X). PSP Street não tem Wi-Fi.", (unsigned)r);
+        status(e, NULL);
+        return;
+    }
+    if (!mgr_net_connected() && mgr_netconf() != 0) {
+        status("Sem conexão Wi-Fi.", NULL);
+        return;
+    }
+    for (int i = 0; i < NT_UI_REPORT_LINES; i++)
+        g_ui.report[i] = 0;
+    if (mgr_net_test_start(g_dev) == 0)
+        g_net_testing = 1;
+    const mgr_net_report_t *rep;
+    mgr_net_test_poll(&rep);
+    status(rep->status, NULL);
+}
+
+/* Chamado a cada quadro: 1 se a tela precisa ser redesenhada. */
+static int net_test_service(void)
+{
+    if (!g_net_testing)
+        return 0;
+    const mgr_net_report_t *rep;
+    if (!mgr_net_test_poll(&rep))
+        return 0;
+    g_net_testing = 0;
+    for (int i = 0; i < NT_UI_REPORT_LINES; i++)
+        g_ui.report[i] = rep->line[i][0] ? rep->line[i] : 0;
+    status(rep->status, rep->ok ? "" : " (detalhes em net.log)");
+    mgr_net_disconnect();
+    return 1;
+}
+
 static int run_action(nt_ui_action_t act)
 {
     char text[64];
@@ -346,7 +429,13 @@ static int run_action(nt_ui_action_t act)
                                   : "Envio desligado: os troféus ficam só no PSP.", NULL);
         break;
     case NT_ACT_SYNC_NOW:
-        status("Pelo Wi-Fi na próxima versão. Agora: pc_sync no PC (pasta pc do pacote).", NULL);
+        status("Pelo Wi-Fi na próxima versão. Agora: ntrophy-sync no PC.", NULL);
+        break;
+    case NT_ACT_NET_TEST:
+        if (g_net_testing)
+            mgr_net_test_abort();   /* X de novo cancela */
+        else
+            net_test();
         break;
     case NT_ACT_INSTALL_PLUGIN: {
         int r = mgr_plugin_install(g_dev);
@@ -533,6 +622,8 @@ int main(void)
      */
     int dirty = 1;
     while (!g_exit) {
+        if (net_test_service())
+            dirty = 1;
         nt_ui_key_t k = read_key(circle_confirms);
         if (k != NT_KEY_NONE) {
             if (run_action(nt_ui_key(&g_ui, k)))
@@ -574,6 +665,7 @@ int main(void)
             sceDisplayWaitVblankStart();
         }
     }
+    mgr_net_test_abort();
     sceGuTerm();
     sceKernelExitGame();
     return 0;

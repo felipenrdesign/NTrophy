@@ -15,6 +15,8 @@
 #include <pspiofilemgr.h>
 #include <pspthreadman.h>
 #include <stdlib.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "nt/nt_sfo.h"
@@ -219,4 +221,25 @@ int mgr_scan_saves(nt_library_t *lib, const char *dev)
     if (g_log >= 0) sceIoClose(g_log);
     g_log = -1;
     return found;
+}
+
+void mgr_text(char *out, size_t cap, ...)
+{
+    va_list ap;
+    va_start(ap, cap);
+    size_t n = 0;
+    for (const char *s; (s = va_arg(ap, const char *)) != NULL; )
+        for (; *s && n + 1 < cap; s++)
+            out[n++] = *s;
+    va_end(ap);
+    if (cap > 0)
+        out[n] = '\0';
+}
+
+void mgr_textf(char *out, size_t cap, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(out, cap, fmt, ap);
+    va_end(ap);
 }

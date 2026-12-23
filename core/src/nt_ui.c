@@ -688,14 +688,16 @@ static void draw_sync(nt_ui_t *ui, const nt_canvas_t *cv)
     put(p, end, T(" troféus aguardando envio", " trophies waiting to be sent"));
     nt_draw_text(cv, &nt_font_large, 24, TOP + 34, line, t.pending ? C_WARN : C_TEXT);
 
-    const char *items[3], *values[3];
+    const char *items[4], *values[4];
     items[0] = T("Conta do RetroAchievements", "RetroAchievements account");
     values[0] = ui->ra_user[0] ? ui->ra_user : T("entrar", "sign in");
     items[1] = T("Enviar troféus ao RA", "Send trophies to RA");
     values[1] = ui->send_enabled ? T("ligado", "on") : T("desligado", "off");
     items[2] = T("Sincronizar agora", "Sync now");
     values[2] = 0;
-    draw_list_menu(ui, cv, NT_SCR_SYNC, items, values, 3, 16, TOP + 52, W - 32);
+    items[3] = T("Testar conexão (Wi-Fi)", "Test connection (Wi-Fi)");
+    values[3] = 0;
+    draw_list_menu(ui, cv, NT_SCR_SYNC, items, values, 4, 16, TOP + 52, W - 32);
 
     static const char *const info_pt[] = {
         "A sincronização envia os troféus pendentes, do mais antigo ao mais novo,",
@@ -707,9 +709,14 @@ static void draw_sync(nt_ui_t *ui, const nt_canvas_t *cv)
         "for your games. Trophies earned with cheats are never sent.",
         "Sending stays off until NTrophy is approved by the RA team.",
     };
-    paragraph(cv, 24, TOP + 140, L(ui) ? info_en : info_pt, 3, C_DIM);
+    if (ui->report[0] != 0) {
+        for (int i = 0; i < NT_UI_REPORT_LINES && ui->report[i] != 0; i++)
+            nt_draw_text_fit(cv, &nt_font_small, 24, TOP + 160 + i * 15, W - 48, ui->report[i], C_DIM);
+    } else {
+        paragraph(cv, 24, TOP + 160, L(ui) ? info_en : info_pt, 3, C_DIM);
+    }
     if (ui->status != 0)
-        nt_draw_text_fit(cv, &nt_font_body, 24, TOP + 200, W - 48, ui->status, C_TEXT);
+        nt_draw_text_fit(cv, &nt_font_body, 24, TOP + 217, W - 48, ui->status, C_TEXT);
     button_bar(cv, L(ui) ? "O|Back;X|Select" : "O|Voltar;X|Escolher");
 }
 
@@ -824,7 +831,7 @@ static int item_count(const nt_ui_t *ui, nt_ui_screen_t s)
     case NT_SCR_GAME:     return (int)ui->ndetail;
     case NT_SCR_RECENT:   return (int)ui->nrecent;
     case NT_SCR_MENU:     return MENU_N;
-    case NT_SCR_SYNC:     return 3;
+    case NT_SCR_SYNC:     return 4;
     case NT_SCR_FRIENDS:  return 1;
     case NT_SCR_SETTINGS: return 4;
     default:              return 0;
@@ -898,7 +905,8 @@ nt_ui_action_t nt_ui_key(nt_ui_t *ui, nt_ui_key_t key)
             switch (ui->sel[NT_SCR_SYNC]) {
             case 0: return NT_ACT_LOGIN;
             case 1: return NT_ACT_TOGGLE_SEND;
-            default: return NT_ACT_SYNC_NOW;
+            case 2: return NT_ACT_SYNC_NOW;
+            default: return NT_ACT_NET_TEST;
             }
         }
         break;
