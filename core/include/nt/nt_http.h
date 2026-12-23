@@ -34,6 +34,7 @@ typedef struct {
     int status;               /* 200, 401... */
     const char *body;         /* dentro do buffer, terminado em 0 */
     size_t body_len;
+    int closed;               /* o servidor vai fechar: não reaproveitar a conexão */
 } nt_http_resp_t;
 
 /*
@@ -44,9 +45,24 @@ int nt_http_build_post(char *req, size_t cap, const char *host, const char *path
                        const char *ua, const char *form, size_t form_len);
 
 /*
+ * POST (form != NULL) ou GET (form == NULL), com "Connection: keep-alive" se
+ * keep_alive, para baixar vários arquivos na mesma conexão TLS (D-044).
+ */
+int nt_http_build(char *req, size_t cap, const char *host, const char *path, const char *ua,
+                  const char *form, size_t form_len, int keep_alive);
+
+/*
+ * Resposta completa em buf[0..len)? Retorna o tamanho total (> 0) quando os
+ * cabeçalhos e o corpo inteiro chegaram, 0 se faltam bytes (ou se só o fim
+ * da conexão delimita o corpo), ou NT_HTTP_E_BAD.
+ */
+long nt_http_complete(const char *buf, size_t len);
+
+/*
  * Envia req e lê a resposta inteira em buf (cap bytes). Retorna 0 e preenche
  * resp (status, corpo decodificado e terminado em 0), ou um erro NT_HTTP_E_*.
- * O status 4xx e 5xx não é erro aqui: o corpo do RA explica.
+ * O status 4xx e 5xx não é erro aqui: o corpo do RA explica. Para de ler
+ * quando a resposta está completa, sem esperar o servidor fechar.
  */
 int nt_http_exchange(const nt_stream_t *s, const char *req, size_t req_len,
                      char *buf, size_t cap, nt_http_resp_t *resp);

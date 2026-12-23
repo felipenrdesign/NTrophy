@@ -39,6 +39,27 @@ static int f_read(void *u, void *b, size_t n)
     return (int)k;
 }
 
+/* Servidor keep-alive: cada pedido libera a próxima resposta, entregue de 3 em 3 bytes. */
+typedef struct { const char *resp[3]; int cur; size_t pos; } ka_t;
+static int ka_write(void *u, const void *b, size_t n)
+{
+    (void)b; (void)n;
+    ka_t *k = u;
+    k->cur++;
+    k->pos = 0;
+    return 0;
+}
+static int ka_read(void *u, void *b, size_t n)
+{
+    ka_t *k = u;
+    const char *r = k->resp[k->cur];
+    size_t left = strlen(r) - k->pos, m = n < 3 ? n : 3;
+    if (m > left) m = left;
+    memcpy(b, r + k->pos, m);
+    k->pos += m;
+    return (int)m;
+}
+
 int main(void)
 {
     nt_http_resp_t r;
@@ -89,6 +110,41 @@ int main(void)
     NT_CHECK(f.sent_len == (size_t)n && r.status == 200 && strstr(r.body, "\"GameID\":0") != NULL);
     f.pos = 0;
     NT_CHECK(nt_http_exchange(&st, req, (size_t)n, rb, 64, &r) == NT_HTTP_E_TOO_BIG);   /* 67 bytes */
+
+    /* Resposta completa sem esperar o fim da conexão (keep-alive, D-044). */
+    {
+        static const char *const ok[] = {
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n",
+        };
+        for (size_t k = 0; k < 3; k++) {
+            size_t full = strlen(ok[k]);
+            for (size_t cut = 0; cut < full; cut++)
+                NT_CHECK(nt_http_complete(ok[k], cut) == 0);
+            NT_CHECK(nt_http_complete(ok[k], full) == (long)full);
+        }
+        /* Bytes a mais depois do fim não entram. */
+        { const char *x = "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nab"; NT_CHECK(nt_http_complete(x, strlen(x)) == (long)strlen(x) - 1); }
+        NT_CHECK(nt_http_complete("HTTP/1.1 200 OK\r\n\r\nabc", 24) == 0);          /* só o fim delimita */
+        { const char *x = "HTTP/1.1 204 No Content\r\n\r\n"; NT_CHECK(nt_http_complete(x, strlen(x)) == (long)strlen(x)); }
+        { const char *x = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"; NT_CHECK(nt_http_complete(x, strlen(x)) == NT_HTTP_E_BAD); }
+        NT_CHECK(parse("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", &r) == 0 && r.closed);
+        NT_CHECK(parse("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", &r) == 0 && !r.closed);
+        NT_CHECK(parse("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n", &r) == 0 && r.closed);
+
+        /* Duas respostas seguidas na mesma conexão. */
+        ka_t k2 = { { "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nP1",
+                      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nP2\r\n0\r\n\r\n", "" }, -1, 0 };
+        nt_stream_t s2 = { ka_write, ka_read, &k2 };
+        char g[256];
+        int gl = nt_http_build(g, sizeof g, "media.retroachievements.org", "/Badge/1.png", "ua", NULL, 0, 1);
+        NT_CHECK(gl > 0 && strstr(g, "GET /Badge/1.png HTTP/1.1\r\n") == g && strstr(g, "Connection: keep-alive\r\n\r\n") != NULL);
+        NT_CHECK(strstr(g, "Content-Length") == NULL);
+        NT_CHECK(nt_http_exchange(&s2, g, (size_t)gl, rb, sizeof rb, &r) == 0 && strcmp(r.body, "P1") == 0);
+        NT_CHECK(nt_http_exchange(&s2, g, (size_t)gl, rb, sizeof rb, &r) == 0 && strcmp(r.body, "P2") == 0);
+        NT_CHECK(nt_http_exchange(&s2, g, (size_t)gl, rb, sizeof rb, &r) == NT_HTTP_E_READ);   /* fechou */
+    }
 
     /* SNTP. */
     uint8_t pkt[NT_SNTP_PACKET];

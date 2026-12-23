@@ -35,23 +35,36 @@ static int put_dec(char *b, size_t cap, size_t *n, size_t v)
     return put(b, cap, n, out, (size_t)k);
 }
 
-int nt_http_build_post(char *req, size_t cap, const char *host, const char *path,
-                       const char *ua, const char *form, size_t form_len)
+int nt_http_build(char *req, size_t cap, const char *host, const char *path, const char *ua,
+                  const char *form, size_t form_len, int keep_alive)
 {
     if (req == NULL || host == NULL || path == NULL || ua == NULL || (form == NULL && form_len))
         return NT_HTTP_E_ARG;
     if (!safe_text(host) || !safe_text(path) || !safe_text(ua) || path[0] != '/')
         return NT_HTTP_E_ARG;
     size_t n = 0;
-    if (puts_(req, cap, &n, "POST ") || puts_(req, cap, &n, path)
+    const char *conn = keep_alive ? "Connection: keep-alive\r\n" : "Connection: close\r\n";
+    if (puts_(req, cap, &n, form != NULL ? "POST " : "GET ") || puts_(req, cap, &n, path)
         || puts_(req, cap, &n, " HTTP/1.1\r\nHost: ") || puts_(req, cap, &n, host)
         || puts_(req, cap, &n, "\r\nUser-Agent: ") || puts_(req, cap, &n, ua)
-        || puts_(req, cap, &n, "\r\nContent-Type: application/x-www-form-urlencoded\r\n"
-                               "Accept: application/json\r\nConnection: close\r\nContent-Length: ")
-        || put_dec(req, cap, &n, form_len) || puts_(req, cap, &n, "\r\n\r\n")
-        || put(req, cap, &n, form, form_len))
+        || puts_(req, cap, &n, "\r\nAccept-Encoding: identity\r\n") || puts_(req, cap, &n, conn))
         return NT_HTTP_E_TOO_BIG;
+    if (form != NULL) {
+        if (puts_(req, cap, &n, "Content-Type: application/x-www-form-urlencoded\r\n"
+                                "Accept: application/json\r\nContent-Length: ")
+            || put_dec(req, cap, &n, form_len) || puts_(req, cap, &n, "\r\n\r\n")
+            || put(req, cap, &n, form, form_len))
+            return NT_HTTP_E_TOO_BIG;
+    } else if (puts_(req, cap, &n, "\r\n")) {
+        return NT_HTTP_E_TOO_BIG;
+    }
     return (int)n;
+}
+
+int nt_http_build_post(char *req, size_t cap, const char *host, const char *path,
+                       const char *ua, const char *form, size_t form_len)
+{
+    return nt_http_build(req, cap, host, path, ua, form != NULL ? form : "", form_len, 0);
 }
 
 int nt_form_add(char *form, size_t cap, size_t *len, const char *key, const char *value)
@@ -116,6 +129,112 @@ static int parse_hex(const char **pp, const char *end, size_t *out)
     return 0;
 }
 
+typedef struct {
+    size_t head;      /* bytes até o fim de "\r\n\r\n" */
+    int status;
+    int chunked, has_len, closed;
+    size_t clen;
+} frame_t;
+
+/* Cabeçalhos. 0 se ok, 1 se ainda não chegaram inteiros, < 0 se inválidos. */
+static int frame(const char *buf, size_t len, frame_t *f)
+{
+    memset(f, 0, sizeof *f);
+    const char *hend = NULL;
+    for (size_t i = 0; i + 3 < len; i++)
+        if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') {
+            hend = buf + i;
+            break;
+        }
+    if (hend == NULL)
+        return 1;
+    if (len < 12 || memcmp(buf, "HTTP/1.", 7) != 0 || buf[8] != ' ')
+        return NT_HTTP_E_BAD;
+    for (int i = 9; i < 12; i++) {
+        if (buf[i] < '0' || buf[i] > '9')
+            return NT_HTTP_E_BAD;
+        f->status = f->status * 10 + (buf[i] - '0');
+    }
+    f->closed = buf[7] == '0';   /* HTTP/1.0 */
+    for (const char *line = buf; line < hend; ) {
+        const char *le = line;
+        while (le < hend && *le != '\r')
+            le++;
+        const char *v;
+        if ((v = header(line, le, "content-length")) != NULL) {
+            f->clen = 0;
+            if (v == le)
+                return NT_HTTP_E_BAD;
+            for (; v < le; v++) {
+                if (*v < '0' || *v > '9' || f->clen > SIZE_MAX / 10 - 1)
+                    return NT_HTTP_E_BAD;
+                f->clen = f->clen * 10 + (size_t)(*v - '0');
+            }
+            f->has_len = 1;
+        } else if ((v = header(line, le, "transfer-encoding")) != NULL) {
+            if ((size_t)(le - v) == 7 && lower(v[0]) == 'c' && memcmp(v + 1, "hunked", 6) == 0)
+                f->chunked = 1;
+            else
+                return NT_HTTP_E_BAD;   /* gzip e outros: não pedimos */
+        } else if ((v = header(line, le, "connection")) != NULL) {
+            if ((size_t)(le - v) == 5 && lower(v[0]) == 'c' && memcmp(v + 1, "lose", 4) == 0)
+                f->closed = 1;
+            else if ((size_t)(le - v) == 10 && lower(v[0]) == 'k')
+                f->closed = 0;
+        }
+        line = le + 2;
+    }
+    f->head = (size_t)(hend - buf) + 4;
+    return 0;
+}
+
+long nt_http_complete(const char *buf, size_t len)
+{
+    frame_t f;
+    int r = frame(buf, len, &f);
+    if (r != 0)
+        return r > 0 ? 0 : r;
+    if (f.chunked) {
+        const char *p = buf + f.head, *end = buf + len;
+        for (;;) {
+            size_t n;
+            const char *q = p;
+            if (q >= end)
+                return 0;
+            if (parse_hex(&q, end, &n) != 0)
+                return (q >= end) ? 0 : NT_HTTP_E_BAD;
+            while (q < end && *q != '\r')
+                q++;
+            if (end - q < 2)
+                return 0;
+            if (q[1] != '\n')
+                return NT_HTTP_E_BAD;
+            q += 2;
+            if (n == 0) {
+                /* Sem trailers: "\r\n" logo depois. Com trailers: até "\r\n\r\n". */
+                if (end - q < 2)
+                    return 0;
+                if (q[0] == '\r' && q[1] == '\n')
+                    return (long)(q + 2 - buf);
+                for (const char *t = q; t + 3 < end; t++)
+                    if (t[0] == '\r' && t[1] == '\n' && t[2] == '\r' && t[3] == '\n')
+                        return (long)(t + 4 - buf);
+                return 0;
+            }
+            if ((size_t)(end - q) < n + 2)
+                return 0;
+            if (q[n] != '\r' || q[n + 1] != '\n')
+                return NT_HTTP_E_BAD;
+            p = q + n + 2;
+        }
+    }
+    if (f.has_len)
+        return len - f.head >= f.clen ? (long)(f.head + f.clen) : 0;
+    if (f.status / 100 == 1 || f.status == 204 || f.status == 304)
+        return (long)f.head;
+    return 0;   /* corpo até o fim da conexão */
+}
+
 int nt_http_parse(char *buf, size_t len, nt_http_resp_t *resp)
 {
     if (buf == NULL || resp == NULL)
@@ -123,52 +242,19 @@ int nt_http_parse(char *buf, size_t len, nt_http_resp_t *resp)
     resp->status = 0;
     resp->body = NULL;
     resp->body_len = 0;
+    resp->closed = 1;
     const char *end = buf + len;
-    /* Fim dos cabeçalhos. */
-    char *hend = NULL;
-    for (size_t i = 0; i + 3 < len; i++)
-        if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') {
-            hend = buf + i;
-            break;
-        }
-    if (hend == NULL || len < 12 || memcmp(buf, "HTTP/1.", 7) != 0 || buf[8] != ' ')
+    frame_t f;
+    int fr = frame(buf, len, &f);
+    if (fr != 0)
         return NT_HTTP_E_BAD;
-    int st = 0;
-    for (int i = 9; i < 12; i++) {
-        if (buf[i] < '0' || buf[i] > '9')
-            return NT_HTTP_E_BAD;
-        st = st * 10 + (buf[i] - '0');
-    }
-    resp->status = st;
-    if (st >= 300 && st < 400)
+    resp->status = f.status;
+    resp->closed = f.closed || (!f.chunked && !f.has_len);
+    if (f.status >= 300 && f.status < 400)
         return NT_HTTP_E_REDIRECT;
-
-    int chunked = 0, has_len = 0;
-    size_t clen = 0;
-    for (const char *line = buf; line < hend; ) {
-        const char *le = line;
-        while (le < hend && *le != '\r')
-            le++;
-        const char *v;
-        if ((v = header(line, le, "content-length")) != NULL) {
-            clen = 0;
-            if (v == le)
-                return NT_HTTP_E_BAD;
-            for (; v < le; v++) {
-                if (*v < '0' || *v > '9' || clen > SIZE_MAX / 10 - 1)
-                    return NT_HTTP_E_BAD;
-                clen = clen * 10 + (size_t)(*v - '0');
-            }
-            has_len = 1;
-        } else if ((v = header(line, le, "transfer-encoding")) != NULL) {
-            if ((size_t)(le - v) == 7 && lower(v[0]) == 'c' && memcmp(v + 1, "hunked", 6) == 0)
-                chunked = 1;
-            else
-                return NT_HTTP_E_BAD;   /* gzip e outros: não pedimos */
-        }
-        line = le + 2;
-    }
-
+    int chunked = f.chunked, has_len = f.has_len;
+    size_t clen = f.clen;
+    char *hend = buf + f.head - 4;
     char *body = hend + 4;
     size_t avail = (size_t)(end - body);
     if (chunked) {
@@ -218,9 +304,19 @@ int nt_http_exchange(const nt_stream_t *s, const char *req, size_t req_len,
         int r = s->read(s->user, buf + len, cap - 1 - len);
         if (r < 0)
             return NT_HTTP_E_READ;
-        if (r == 0)
+        if (r == 0) {
+            if (len == 0)
+                return NT_HTTP_E_READ;   /* conexão reaproveitada que o servidor já fechou */
             break;
+        }
         len += (size_t)r;
+        long done = nt_http_complete(buf, len);
+        if (done < 0)
+            return (int)done;
+        if (done > 0) {
+            len = (size_t)done;
+            break;
+        }
     }
     buf[len] = '\0';
     return nt_http_parse(buf, len, resp);
