@@ -18,6 +18,9 @@
 #include "nt/nt_crc32.h"
 #include "nt/nt_le.h"
 #include "nt/nt_overlay.h"
+#include "nt/nt_profile.h"
+#include "nt/nt_secret.h"
+#include <pspopenpsid.h>
 
 static int starts(const char *s, const char *p)
 {
@@ -94,38 +97,93 @@ static int ini_save(const mgr_config_t *c, const char *dev)
 
 /* --------------------------------------------------------- PROFILE.BIN */
 
-/* "NTPF", versão u16, reservado u16, send u32, user[32], token[64], key[64], CRC u32 */
-#define PROFILE_SIZE (4 + 2 + 2 + 4 + 32 + 64 + 64 + 4)
+/*
+ * Versão 2 (core/src/nt_profile.c, D-044): o token e a Web API Key vão
+ * cifrados com uma chave derivada do OpenPSID deste console
+ * (sceOpenPSIDGetOpenPSID, pspsdk src/openpsid/pspopenpsid.h:24, NID
+ * 0xC69BEBCE, biblioteca de usuário sceOpenPSID). A versão 1 (texto) é lida
+ * e regravada na versão 2.
+ */
+static uint8_t g_key[32];
+static int g_key_ok = -1;
 
-static void profile_load(mgr_config_t *c, const char *dev)
+static int device_key(void)
+{
+    if (g_key_ok < 0) {
+        PspOpenPSID id;
+        memset(&id, 0, sizeof id);
+        g_key_ok = sceOpenPSIDGetOpenPSID(&id) >= 0;
+        if (g_key_ok)
+            nt_secret_key(id.data, g_key);
+        memset(&id, 0, sizeof id);
+    }
+    return g_key_ok;
+}
+
+static void copy_secret(char *dst, size_t cap, const char *src)
+{
+    size_t n = 0;
+    for (; src[n] && n + 1 < cap; n++)
+        dst[n] = src[n];
+    dst[n] = '\0';
+}
+
+static int profile_load(mgr_config_t *c, const char *dev)
 {
     char p[96];
     mgr_path(p, sizeof p, dev, "/PSP/SAVEDATA/NTRO00001DATA/PROFILE.BIN");
     size_t len = 0;
     uint8_t *b = (uint8_t *)mgr_read_file(p, 1024, &len);
     if (b == NULL)
-        return;
-    if (len == PROFILE_SIZE && memcmp(b, "NTPF", 4) == 0 && nt_get16(b + 4) == 1
-        && nt_crc32(b, PROFILE_SIZE - 4) == nt_get32(b + PROFILE_SIZE - 4)) {
-        c->send_enabled = nt_get32(b + 8) != 0;
-        memcpy(c->ra_user, b + 12, 32);   c->ra_user[31] = '\0';
-        memcpy(c->ra_token, b + 44, 64);  c->ra_token[63] = '\0';
-        memcpy(c->api_key, b + 108, 64);  c->api_key[63] = '\0';
+        return 0;
+    nt_profile_t pr;
+    int migrate = 0;
+    if (nt_profile_decode(b, len, &pr) == 0) {
+        c->send_enabled = pr.send;
+        copy_secret(c->ra_user, sizeof c->ra_user, pr.user);
+        if (pr.version == 1) {
+            char t[65];
+            memcpy(t, pr.token, 64); t[64] = '\0';
+            copy_secret(c->ra_token, sizeof c->ra_token, t);
+            memcpy(t, pr.key, 64); t[64] = '\0';
+            copy_secret(c->api_key, sizeof c->api_key, t);
+            migrate = 1;
+        } else if (device_key()) {
+            char t[NT_SECRET_MAX + 1];
+            if (nt_secret_open(g_key, "token", pr.token, t) == 0)
+                copy_secret(c->ra_token, sizeof c->ra_token, t);
+            else
+                c->secrets_lost = 1;   /* cifrado em outro PSP */
+            if (nt_secret_open(g_key, "key", pr.key, t) == 0)
+                copy_secret(c->api_key, sizeof c->api_key, t);
+            else
+                c->secrets_lost = 1;
+            memset(t, 0, sizeof t);
+        }
+        memset(&pr, 0, sizeof pr);
     }
+    memset(b, 0, len);
     free(b);
+    return migrate;
 }
 
 static int profile_save(const mgr_config_t *c, const char *dev)
 {
-    uint8_t b[PROFILE_SIZE];
-    memset(b, 0, sizeof b);
-    memcpy(b, "NTPF", 4);
-    nt_put16(b + 4, 1);
-    nt_put32(b + 8, c->send_enabled ? 1u : 0u);
-    memcpy(b + 12, c->ra_user, strlen(c->ra_user));
-    memcpy(b + 44, c->ra_token, strlen(c->ra_token));
-    memcpy(b + 108, c->api_key, strlen(c->api_key));
-    nt_put32(b + PROFILE_SIZE - 4, nt_crc32(b, PROFILE_SIZE - 4));
+    nt_profile_t pr;
+    memset(&pr, 0, sizeof pr);
+    pr.send = c->send_enabled;
+    copy_secret(pr.user, sizeof pr.user, c->ra_user);
+    if (device_key()) {
+        uint8_t nonce[12];
+        if (mgr_random(nonce, sizeof nonce) == 0) {
+            nt_secret_seal(g_key, nonce, "token", c->ra_token, pr.token);
+            if (mgr_random(nonce, sizeof nonce) == 0)
+                nt_secret_seal(g_key, nonce, "key", c->api_key, pr.key);
+        }
+    }
+    uint8_t b[NT_PROFILE_SIZE];
+    nt_profile_encode(&pr, b);
+    memset(&pr, 0, sizeof pr);
     char tmp[96], p[96];
     mgr_path(tmp, sizeof tmp, dev, "/PSP/SAVEDATA/NTRO00001DATA/PROFILE.TMP");
     mgr_path(p, sizeof p, dev, "/PSP/SAVEDATA/NTRO00001DATA/PROFILE.BIN");
@@ -141,7 +199,9 @@ void mgr_config_load(mgr_config_t *c, const char *dev)
     c->position = NT_POS_TOP_LEFT;
     c->lang = NT_LANG_PT;
     ini_load(c, dev);
-    profile_load(c, dev);
+    c->secrets_ok = device_key();
+    if (profile_load(c, dev) && c->secrets_ok)
+        profile_save(c, dev);   /* versão 1 (texto) vira 2 (cifrada) */
 }
 
 int mgr_config_save(const mgr_config_t *c, const char *dev)

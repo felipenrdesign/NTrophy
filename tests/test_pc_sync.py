@@ -283,9 +283,30 @@ class MergeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "PSP"))
             st = ntfiles.Stick(d)
-            ntfiles.write_profile(st, {"user": "felipe", "token": "abc", "send": False, "api_key": "k"})
-            self.assertEqual(ntfiles.read_profile(st), {"send": False, "user": "felipe", "token": "abc",
-                                                        "api_key": "k"})
+            # Versão 1 (texto), ainda não migrada pelo PSP: continua versão 1.
+            ntfiles.write_profile(st, {"user": "felipe", "token": "abc", "send": False, "api_key": "k", "_version": 1})
+            p1 = ntfiles.read_profile(st)
+            self.assertEqual((p1["_version"], p1["user"], p1["token"], p1["api_key"]), (1, "felipe", "abc", "k"))
+            # Versão 2: os blocos cifrados pelo PSP passam intactos pelo PC.
+            tb, kb = bytes([1]) + bytes(range(63)), bytes([1]) + bytes(range(100, 163))
+            ntfiles.write_profile(st, {"user": "felipe", "send": True, "_token_blob": tb, "_key_blob": kb})
+            with open(os.path.join(st.save, "PROFILE.BIN"), "rb") as f:
+                raw = f.read()
+            self.assertEqual(struct.unpack_from("<H", raw, 4)[0], 2)
+            self.assertEqual((raw[44:108], raw[108:172]), (tb, kb))
+            p2 = ntfiles.read_profile(st)
+            self.assertEqual((p2["_version"], p2["send"], p2["token"], p2["_token_blob"], p2["_key_blob"]),
+                             (2, True, "", tb, kb))
+            self.assertTrue(ntfiles.forget_card_secrets(p2))
+            ntfiles.write_profile(st, p2)
+            self.assertEqual(ntfiles.read_profile(st)["_token_blob"], bytes(64))
+            # Versão desconhecida e CRC errado: perfil vazio.
+            bad = bytearray(raw)
+            bad[4] = 3
+            bad[-4:] = struct.pack("<I", zlib.crc32(bytes(bad[:-4])))
+            with open(os.path.join(st.save, "PROFILE.BIN"), "wb") as f:
+                f.write(bad)
+            self.assertEqual(ntfiles.read_profile(st)["user"], "")
 
 
 # ----------------------------------------------------------------- PNG
@@ -481,7 +502,7 @@ class SyncTest(_Fixture):
             self.client.login("felipe", password="errada")
         self.assertEqual(e.exception.code, "invalid_credentials")
         # Token antigo no cartão (versão anterior do pc_sync): apagado na primeira execução.
-        ntfiles.write_profile(stick, {"user": "Felipe", "token": "tok123"})
+        ntfiles.write_profile(stick, {"user": "Felipe", "token": "tok123", "_version": 1})
         self.client.login("felipe", password="senha")
         credentials.save(self.client.user, self.client.token, self.cred)
         if os.name == "posix":

@@ -114,3 +114,20 @@ Texto, uma chave por linha (`chave=valor`), em `PSP/COMMON/NTROPHY/`. Sem versã
 
 O gerenciador reescreve só `position` e `lang` e mantém as outras linhas.
 
+## PROFILE.BIN (versão 2)
+
+Em `PSP/SAVEDATA/NTRO00001DATA/`, 176 bytes, little-endian (`core/src/nt_profile.c`, testado em `tests/test_profile.c`):
+
+| Offset | Tamanho | Campo |
+| --- | --- | --- |
+| 0 | 4 | `NTPF` |
+| 4 | 2 | versão (2; a 1 ainda é lida) |
+| 6 | 2 | reservado |
+| 8 | 4 | envio ao RA ligado (0 ou 1) |
+| 12 | 32 | usuário do RA, UTF-8 com NUL |
+| 44 | 64 | token cifrado |
+| 108 | 64 | Web API Key cifrada |
+| 172 | 4 | CRC-32 dos 172 bytes anteriores |
+
+Bloco cifrado (`core/src/nt_secret.c`): byte 1, nonce de 12, tag GCM de 16 e 35 bytes de texto cifrado (o texto completado com zeros). 64 zeros = vazio. AES-256-GCM com chave SHA-256("NTrophy PROFILE v2" + OpenPSID) e o nome do campo (`token` ou `key`) como dado autenticado. Na versão 1 os dois campos eram texto com NUL.
+

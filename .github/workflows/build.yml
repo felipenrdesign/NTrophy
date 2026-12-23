@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       # Host usa o stb (fonte e PNGs) e o rcheevos; o ARK-4 (~100 MB) só no PSP.
       - name: Submódulos
-        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos
+        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos third_party/mbedtls
       - name: Configurar
         run: CC=${{ matrix.cc }} cmake -S . -B build-host -DNTROPHY_HOST=ON
       - name: Compilar
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - name: Submódulos
-        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos
+        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos third_party/mbedtls
       - name: Compilar
         run: |
           CC=clang cmake -S . -B build-fuzz -DNTROPHY_FUZZ=ON
@@ -45,6 +45,31 @@ jobs:
           cp -r tests/fuzz/corpus_trophy /tmp/ct && cp -r tests/fuzz/corpus_journal /tmp/cj
           ./build-fuzz/tests/fuzz_trophy -max_total_time=60 -max_len=4096 /tmp/ct
           ./build-fuzz/tests/fuzz_journal -max_total_time=60 -max_len=4096 /tmp/cj
+
+  # O cliente TLS do gerenciador (nt_tls + nt_http, as mesmas fontes do PSP)
+  # contra o retroachievements.org de verdade, com as raízes embutidas.
+  # Avisa se o RA trocar para uma autoridade que não está no pacote (D-043).
+  ca:
+    name: ca (retroachievements.org)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Submódulos
+        run: git submodule update --init --depth 1 third_party/stb third_party/rcheevos third_party/mbedtls
+      - name: Compilar
+        run: |
+          cmake -S . -B build-ca -DNTROPHY_HOST=ON -DNTROPHY_SANITIZE=OFF
+          cmake --build build-ca --target tls_cli --parallel
+      - name: Conectar
+        run: |
+          ./build-ca/tests/tls_cli retroachievements.org:443 - retroachievements.org "$(date +%s)" | tee out.txt
+          echo | openssl s_client -connect retroachievements.org:443 -servername retroachievements.org -showcerts 2>/dev/null | grep -E "^ *[0-9] s:|i:" || true
+          grep -qx "open=0" out.txt
+          grep -qx "http=0" out.txt
+          grep -q '"Success":true' out.txt
+          # Host dos ícones: só a cadeia precisa fechar com as raízes embutidas.
+          ./build-ca/tests/tls_cli media.retroachievements.org:443 - media.retroachievements.org "$(date +%s)" | tee media.txt
+          grep -qx "open=0" media.txt
 
   psp:
     name: psp (pspdev)
@@ -61,7 +86,7 @@ jobs:
       - name: Submódulos
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git submodule update --init --depth 1 third_party/ark4 third_party/rcheevos
+          git submodule update --init --depth 1 third_party/ark4 third_party/rcheevos third_party/mbedtls third_party/stb
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar

@@ -54,6 +54,7 @@ typedef enum {
     NT_ACT_INSTALL_PLUGIN,  /* adiciona a linha no PLUGINS.TXT, com backup */
     NT_ACT_SET_POSITION,    /* troca a posição do popup */
     NT_ACT_SET_LANGUAGE,
+    NT_ACT_NET_TEST,        /* testar a conexão com o RA pelo Wi-Fi (M6.1) */
     NT_ACT_EXIT
 } nt_ui_action_t;
 
@@ -81,6 +82,8 @@ typedef struct {
     int position;             /* nt_position_t do popup */
     int lang;                 /* nt_lang_t */
     const char *status;       /* mensagem da última ação (pode ser NULL) */
+#define NT_UI_REPORT_LINES 4
+    const char *report[NT_UI_REPORT_LINES];   /* resultado do teste de conexão (NULL = nada) */
     uint64_t now_rtc;         /* para "há 3 dias" */
 
     /* Callbacks */

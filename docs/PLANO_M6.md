@@ -10,20 +10,15 @@ Critério de aceitação (seção 13): sincronização por Wi-Fi no PSP-3000 sem
 | M6.2 Conta e conjuntos | Login pelo teclado do sistema (OSK); token cifrado com AES-GCM e chave derivada do OpenPSID (pspsdk `src/openpsid/pspopenpsid.h:24`); download de conjuntos e ícones pelo `rc_api_*` | Host: mesmas respostas do servidor falso de `tests/test_pc_sync.py`. PSP: login e download de um conjunto |
 | M6.3 Envio e amigos | Envio com as regras de `tools/pc_sync/sync.py` (sem cheat, sem Platina, sem o aviso do RA); lista de amigos | Host: servidor falso. PSP: só depois da aprovação do RA |
 
-## Decisões pendentes
+## Decisões
 
-### Entropia do TLS
+Tomadas em 23/12/2026 (D-043): entropia pela opção A (`sctrlKernelRand` do ARK) e 9 raízes embutidas com `cacert.pem` opcional no cartão.
 
-O mbedTLS precisa de uma fonte de aleatoriedade forte para as chaves da sessão.
+## Andamento
 
-- **A. `sctrlKernelRand` do ARK (recomendada).** O ARK já exporta para modo usuário uma função que usa o gerador do KIRK, o chip de criptografia do PSP (ARK-4 `core/systemctrl/src/sctrl.c:239`, comando 0xE; `common/include/systemctrl.h:123`; `libs/SystemCtrlForUser/SystemCtrlForUser.S:48`, NID 0xB364FBB4). Cada chamada dá 4 bytes; 8 chamadas dão os 32 bytes da semente, misturados com o relógio. Não precisa de módulo de kernel próprio. Depende do ARK, que já é requisito do projeto.
-- **B. Módulo de kernel pequeno**, carregado pelo gerenciador com `kuKernelLoadModule` (`common/include/kubridge.h:48`), chamando o KIRK direto. Mesma qualidade que A, com um PRX a mais para instalar, manter e testar.
-- **C. Só fontes de modo usuário** (relógios, contadores, entrada do usuário). Mais simples, porém fraca: no PSP essas fontes são previsíveis.
-
-### Certificados
-
-- **Proposta:** o CI, que tem internet, baixa a cadeia atual de `retroachievements.org` e embute só as autoridades raiz no EBOOT. Um `PSP/COMMON/NTROPHY/cacert.pem` no cartão, se existir, substitui as embutidas, para atualizar sem novo pacote. O `pc_sync` pode copiar esse arquivo.
-- **Alternativa:** embutir o bundle da Mozilla inteiro (cerca de 200 KB). Continua valendo se o RA trocar de autoridade, mas ocupa memória e deixa o arranque mais lento.
+- **M6.1:** código pronto e testado no host (`tests/test_tls.py`, `tests/test_net.c`); falta o roteiro no PSP (`docs/TESTE_M6.md`).
+- **M6.2:** login, perfil cifrado e download de catálogo, conjuntos e ícones prontos e testados no host (D-044); falta o roteiro no PSP (`docs/TESTE_M6.md`, testes 3 e 4).
+- **M6.3:** envio, depois da aprovação do RA.
 
 ## Riscos
 

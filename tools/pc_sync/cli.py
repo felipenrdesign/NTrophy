@@ -79,6 +79,8 @@ def main(argv=None, client=None, say=None, password=None):
             finally:
                 password = None
             credentials.save(client.user, client.token, a.credenciais)
+            if prof["user"].lower() != client.user.lower():
+                ntfiles.forget_card_secrets(prof)  # o login do PSP era de outra conta
             prof["user"] = client.user            # o cartão só guarda o nome, para o gerenciador mostrar
             prof["token"] = ""
             ntfiles.write_profile(stick, prof)
@@ -87,7 +89,9 @@ def main(argv=None, client=None, say=None, password=None):
 
         if a.comando == "sair":
             removed = credentials.forget(a.credenciais)
-            wiped = wipe_card_token(stick, prof)
+            wiped = ntfiles.forget_card_secrets(prof)
+            if wiped:
+                ntfiles.write_profile(stick, prof)
             say("Token apagado deste PC." if removed else "Não havia token neste PC.")
             if wiped:
                 say("Também apaguei um token antigo que estava no Memory Stick.")
