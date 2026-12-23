@@ -236,24 +236,47 @@ def _cstr(b):
 
 
 def read_profile(stick):
+    """PROFILE.BIN versão 1 (token em texto) ou 2 (token e chave cifrados pelo PSP, D-044).
+
+    Na versão 2 o PC não consegue abrir os segredos: guarda os blocos para
+    regravar sem perder o login feito no PSP.
+    """
     data = stick._read(os.path.join(stick.save, "PROFILE.BIN"))
-    empty = {"send": False, "user": "", "token": "", "api_key": ""}
+    empty = {"send": False, "user": "", "token": "", "api_key": "", "_version": 2,
+             "_token_blob": bytes(64), "_key_blob": bytes(64)}
     if data is None or len(data) != PROFILE.size + 4:
         return empty
     if zlib.crc32(data[:-4]) != struct.unpack_from("<I", data, PROFILE.size)[0]:
         return empty
     magic, ver, _r, send, user, token, key = PROFILE.unpack(data[:-4])
-    if magic != b"NTPF" or ver != 1:
+    if magic != b"NTPF" or ver not in (1, 2):
         return empty
-    return {"send": bool(send), "user": _cstr(user), "token": _cstr(token), "api_key": _cstr(key)}
+    prof = dict(empty, send=bool(send), user=_cstr(user), _version=ver)
+    if ver == 1:
+        prof.update(token=_cstr(token), api_key=_cstr(key))
+    else:
+        prof.update(_token_blob=token, _key_blob=key)
+    return prof
+
+
+def forget_card_secrets(prof):
+    """Apaga o login guardado no cartão (texto da versão 1 ou blocos cifrados da 2)."""
+    had = bool(prof.get("token")) or any(prof.get("_token_blob", b"")) or any(prof.get("_key_blob", b""))
+    prof.update(token="", api_key="", _token_blob=bytes(64), _key_blob=bytes(64))
+    return had
 
 
 def write_profile(stick, prof):
     def fit(s, n):
         b = s.encode("utf-8")[:n - 1]
         return b + b"\0" * (n - len(b))
-    body = PROFILE.pack(b"NTPF", 1, 0, 1 if prof.get("send") else 0, fit(prof.get("user", ""), 32),
-                        fit(prof.get("token", ""), 64), fit(prof.get("api_key", ""), 64))
+    if prof.get("_version", 2) == 1:
+        # Perfil antigo ainda não migrado pelo PSP: mantém a Web API Key em texto.
+        ver, token, key = 1, fit(prof.get("token", ""), 64), fit(prof.get("api_key", ""), 64)
+    else:
+        ver, token, key = 2, bytes(prof.get("_token_blob", bytes(64)))[:64], bytes(prof.get("_key_blob", bytes(64)))[:64]
+        token, key = token.ljust(64, b"\0"), key.ljust(64, b"\0")
+    body = PROFILE.pack(b"NTPF", ver, 0, 1 if prof.get("send") else 0, fit(prof.get("user", ""), 32), token, key)
     os.makedirs(stick.save, exist_ok=True)
     tmp, path = os.path.join(stick.save, "PROFILE.TMP"), os.path.join(stick.save, "PROFILE.BIN")
     with open(tmp, "wb") as f:
