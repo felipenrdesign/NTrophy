@@ -52,6 +52,7 @@ add_library(nt_core STATIC
     src/nt_trophy.c
     src/nt_sfo.c
     src/nt_library.c
+    src/nt_profile.c
 )
 target_include_directories(nt_core PUBLIC include)
 target_compile_features(nt_core PUBLIC c_std_11)
@@ -89,8 +90,32 @@ if(PSP)
     target_compile_options(nt_mbedtls PRIVATE -O2)   # handshake: velocidade > tamanho
 endif()
 
+# API do RA para o gerenciador (D-044): rc_api_* do rcheevos e a conversão
+# para .set e hashes.dat. Só o gerenciador e os testes usam.
+add_library(nt_ra STATIC
+    src/nt_ra.c
+    ${RC_DIR}/src/rapi/rc_api_common.c
+    ${RC_DIR}/src/rapi/rc_api_info.c
+    ${RC_DIR}/src/rapi/rc_api_runtime.c
+    ${RC_DIR}/src/rapi/rc_api_user.c
+    ${RC_DIR}/src/rc_compat.c
+)
+target_include_directories(nt_ra PUBLIC include)
+target_include_directories(nt_ra PRIVATE ${RC_DIR}/src)
+target_compile_definitions(nt_ra PRIVATE RC_NO_THREADS)
+target_link_libraries(nt_ra PUBLIC nt_core)
+set_target_properties(nt_ra PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
+set_source_files_properties(
+    ${RC_DIR}/src/rapi/rc_api_common.c ${RC_DIR}/src/rapi/rc_api_info.c
+    ${RC_DIR}/src/rapi/rc_api_runtime.c ${RC_DIR}/src/rapi/rc_api_user.c ${RC_DIR}/src/rc_compat.c
+    PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(src/nt_ra.c PROPERTIES COMPILE_OPTIONS "${NT_WARNINGS}")
+if(NOT PSP)
+    target_compile_options(nt_ra PRIVATE -fno-sanitize=undefined)   # rcheevos, como em nt_rcheevos
+endif()
+
 # Rede do gerenciador: TLS, HTTP e SNTP, portáveis.
-add_library(nt_net STATIC src/nt_tls.c src/nt_ca_data.c src/nt_http.c)
+add_library(nt_net STATIC src/nt_tls.c src/nt_ca_data.c src/nt_http.c src/nt_secret.c)
 target_include_directories(nt_net PUBLIC include)
 target_link_libraries(nt_net PUBLIC nt_mbedtls)
 set_target_properties(nt_net PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
