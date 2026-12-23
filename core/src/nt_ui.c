@@ -700,14 +700,14 @@ static void draw_sync(nt_ui_t *ui, const nt_canvas_t *cv)
     draw_list_menu(ui, cv, NT_SCR_SYNC, items, values, 4, 16, TOP + 52, W - 32);
 
     static const char *const info_pt[] = {
-        "A sincronização envia os troféus pendentes, do mais antigo ao mais novo,",
-        "e baixa os conjuntos dos seus jogos. Troféus obtidos com cheat nunca são enviados.",
-        "O envio fica desligado até o NTrophy ser aprovado pela equipe do RA.",
+        "Sincronizar agora baixa pelo Wi-Fi o catálogo do RA e os conjuntos e ícones",
+        "dos seus jogos. O envio dos troféus entra quando o NTrophy for aprovado pelo RA.",
+        "Sem Wi-Fi (PSP Street), use o ntrophy-sync no PC.",
     };
     static const char *const info_en[] = {
-        "Sync sends pending trophies, oldest first, and downloads the sets",
-        "for your games. Trophies earned with cheats are never sent.",
-        "Sending stays off until NTrophy is approved by the RA team.",
+        "Sync now downloads the RA catalog and the sets and icons for your games",
+        "over Wi-Fi. Sending trophies comes once NTrophy is approved by RA.",
+        "No Wi-Fi (PSP Street)? Use ntrophy-sync on a PC.",
     };
     if (ui->report[0] != 0) {
         for (int i = 0; i < NT_UI_REPORT_LINES && ui->report[i] != 0; i++)

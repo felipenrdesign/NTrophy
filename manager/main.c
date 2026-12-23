@@ -300,8 +300,9 @@ static void load_all(void)
 
 static void apply_config_to_ui(void)
 {
+    /* "Conta" mostra o usuário só com login neste PSP (token guardado). */
     size_t k = 0;
-    for (; g_cfg.ra_user[k] && k < sizeof g_ui.ra_user - 1; k++)
+    for (; g_cfg.ra_token[0] && g_cfg.ra_user[k] && k < sizeof g_ui.ra_user - 1; k++)
         g_ui.ra_user[k] = g_cfg.ra_user[k];
     g_ui.ra_user[k] = '\0';
     g_ui.send_enabled = g_cfg.send_enabled;
@@ -358,41 +359,122 @@ int mgr_netconf(void)
     return mgr_net_connected() ? 0 : -1;
 }
 
-static void net_test(void)
+/* Wi-Fi pronto? Se não, abre o diálogo do sistema. 0 se conectou. */
+static int net_ready(void)
 {
     int r = mgr_net_init();
     if (r < 0) {
         static char e[64];
         mgr_textf(e, sizeof e, "Rede indisponível (0x%08X). PSP Street não tem Wi-Fi.", (unsigned)r);
         status(e, NULL);
-        return;
+        return -1;
     }
     if (!mgr_net_connected() && mgr_netconf() != 0) {
         status("Sem conexão Wi-Fi.", NULL);
-        return;
+        return -1;
     }
+    return 0;
+}
+
+static void clear_report(void)
+{
     for (int i = 0; i < NT_UI_REPORT_LINES; i++)
         g_ui.report[i] = 0;
-    if (mgr_net_test_start(g_dev) == 0)
+}
+
+static mgr_net_report_t g_rep;
+static unsigned g_rep_seq;
+
+static void job_started(int r)
+{
+    clear_report();
+    mgr_net_job_poll(&g_rep);
+    g_rep_seq = g_rep.seq;
+    status(g_rep.status, NULL);
+    if (r == 0)
         g_net_testing = 1;
-    const mgr_net_report_t *rep;
-    mgr_net_test_poll(&rep);
-    status(rep->status, NULL);
+}
+
+static void net_test(void)
+{
+    if (net_ready() == 0)
+        job_started(mgr_net_test_start(g_dev));
+}
+
+static void net_login(void)
+{
+    char user[32], pass[64];
+    if (mgr_osk("Usuário do RetroAchievements", g_cfg.ra_user, user, sizeof user, 0) != 0 || !user[0])
+        return;
+    if (mgr_osk("Senha do RetroAchievements (não fica guardada)", "", pass, sizeof pass, 1) != 0 || !pass[0]) {
+        memset(pass, 0, sizeof pass);
+        return;
+    }
+    if (net_ready() == 0)
+        job_started(mgr_net_login_start(g_dev, user, pass));
+    memset(pass, 0, sizeof pass);
+}
+
+/* Jogos já associados ao RA (index.dat ou reconhecidos pelo plugin). */
+static void net_sync(void)
+{
+    if (!g_cfg.ra_token[0]) {
+        status("Entre na conta do RetroAchievements primeiro.", NULL);
+        return;
+    }
+    static mgr_net_game_t games[NT_LIB_MAX_GAMES];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < g_lib.count; i++) {
+        const nt_lib_game_t *g = &g_lib.games[i];
+        int dup = 0;
+        for (uint32_t k = 0; k < n && !dup; k++)
+            dup = games[k].game_id == g->game_id;
+        if (g->game_id == 0 || dup)
+            continue;
+        games[n].game_id = g->game_id;
+        mgr_text(games[n].title, sizeof games[n].title, g->title[0] ? g->title : g->serial, NULL);
+        n++;
+    }
+    if (net_ready() == 0)
+        job_started(mgr_net_sync_start(g_dev, g_cfg.ra_user, g_cfg.ra_token, games, n));
 }
 
 /* Chamado a cada quadro: 1 se a tela precisa ser redesenhada. */
-static int net_test_service(void)
+static int net_job_service(void)
 {
     if (!g_net_testing)
         return 0;
-    const mgr_net_report_t *rep;
-    if (!mgr_net_test_poll(&rep))
-        return 0;
+    int done = mgr_net_job_poll(&g_rep);
+    if (!done) {
+        if (g_rep.seq == g_rep_seq)
+            return 0;
+        g_rep_seq = g_rep.seq;
+        status(g_rep.status, NULL);
+        return 1;
+    }
     g_net_testing = 0;
     for (int i = 0; i < NT_UI_REPORT_LINES; i++)
-        g_ui.report[i] = rep->line[i][0] ? rep->line[i] : 0;
-    status(rep->status, rep->ok ? "" : " (detalhes em net.log)");
+        g_ui.report[i] = g_rep.line[i][0] ? g_rep.line[i] : 0;
+    status(g_rep.status, g_rep.ok ? "" : " (detalhes em net.log)");
+    if (g_rep.token[0]) {
+        /* Login: guarda o nome certo e o token, cifrado com a chave do console. */
+        mgr_text(g_cfg.ra_user, sizeof g_cfg.ra_user, g_rep.user, NULL);
+        mgr_text(g_cfg.ra_token, sizeof g_cfg.ra_token, g_rep.token, NULL);
+        memset(g_rep.token, 0, sizeof g_rep.token);
+        g_cfg.secrets_lost = 0;
+        if (mgr_config_save(&g_cfg, g_dev) != 0)
+            status("Login ok, mas não foi possível gravar o perfil.", NULL);
+        else if (!g_cfg.secrets_ok)
+            status("Login ok só até fechar o NTrophy: o PSP não deu a chave para guardar.", NULL);
+        apply_config_to_ui();
+    }
+    if (g_rep.relogin) {
+        g_cfg.ra_token[0] = '\0';
+        mgr_config_save(&g_cfg, g_dev);
+        apply_config_to_ui();
+    }
     mgr_net_disconnect();
+    load_all();   /* conjuntos e ícones novos */
     return 1;
 }
 
@@ -405,13 +487,8 @@ static int run_action(nt_ui_action_t act)
         status("Jogos procurados de novo.", NULL);
         break;
     case NT_ACT_LOGIN:
-        if (mgr_osk("Usuário do RetroAchievements", g_cfg.ra_user, text, sizeof text, 0) == 0 && text[0]) {
-            size_t k = 0;
-            for (; text[k] && k < sizeof g_cfg.ra_user - 1; k++) g_cfg.ra_user[k] = text[k];
-            g_cfg.ra_user[k] = '\0';
-            save_config();
-            status("Usuário salvo. O login com senha entra na sincronização (próxima versão).", NULL);
-        }
+        if (!g_net_testing)
+            net_login();
         break;
     case NT_ACT_API_KEY:
         if (mgr_osk("Web API Key do RetroAchievements", "", text, sizeof text, 1) == 0 && text[0]) {
@@ -429,11 +506,11 @@ static int run_action(nt_ui_action_t act)
                                   : "Envio desligado: os troféus ficam só no PSP.", NULL);
         break;
     case NT_ACT_SYNC_NOW:
-        status("Pelo Wi-Fi na próxima versão. Agora: ntrophy-sync no PC.", NULL);
-        break;
     case NT_ACT_NET_TEST:
         if (g_net_testing)
-            mgr_net_test_abort();   /* X de novo cancela */
+            mgr_net_job_abort();   /* X de novo cancela */
+        else if (act == NT_ACT_SYNC_NOW)
+            net_sync();
         else
             net_test();
         break;
@@ -598,6 +675,8 @@ int main(void)
     g_ui.now_rtc = rtc_now();
     mgr_config_load(&g_cfg, g_dev);
     apply_config_to_ui();
+    if (g_cfg.secrets_lost)
+        status("O login guardado é de outro PSP. Entre na conta de novo.", NULL);
 
     gu_init();
     sceCtrlSetSamplingCycle(0);
@@ -622,7 +701,7 @@ int main(void)
      */
     int dirty = 1;
     while (!g_exit) {
-        if (net_test_service())
+        if (net_job_service())
             dirty = 1;
         nt_ui_key_t k = read_key(circle_confirms);
         if (k != NT_KEY_NONE) {
@@ -665,7 +744,7 @@ int main(void)
             sceDisplayWaitVblankStart();
         }
     }
-    mgr_net_test_abort();
+    mgr_net_job_abort();
     sceGuTerm();
     sceKernelExitGame();
     return 0;
