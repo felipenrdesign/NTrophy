@@ -86,6 +86,12 @@ static mbedtls_time_t clock_now(mbedtls_time_t *t)
     return v;
 }
 
+/* MBEDTLS_PLATFORM_MS_TIME_ALT: milissegundos, pelo mesmo relógio. */
+mbedtls_ms_time_t mbedtls_ms_time(void)
+{
+    return (mbedtls_ms_time_t)clock_now(NULL) * 1000;
+}
+
 int nt_clock_plausible(int64_t t)
 {
     return t >= 1735689600LL && t < 4102444800LL;   /* 2025-01-01 a 2100-01-01 */

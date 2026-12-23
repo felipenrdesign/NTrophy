@@ -15,6 +15,7 @@
 #define MBEDTLS_HAVE_TIME_DATE
 #define MBEDTLS_PLATFORM_TIME_ALT
 #define MBEDTLS_PLATFORM_GMTIME_R_ALT
+#define MBEDTLS_PLATFORM_MS_TIME_ALT     /* a newlib do PSP não tem clock_gettime */
 #define MBEDTLS_NO_PLATFORM_ENTROPY      /* a entropia vem de nt_net_io_t */
 #define MBEDTLS_ENTROPY_C
 #define MBEDTLS_CTR_DRBG_C
