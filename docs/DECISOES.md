@@ -407,3 +407,14 @@ Pedido em 22/12/2026: baixar o texto de todos os conjuntos de PSP de uma vez e d
 - O gerenciador mostra esse ícone na lista de jogos. Sem o arquivo, continua o troféu do melhor tier obtido.
 - O `catalogo` continua só texto: o ícone chega quando o jogo é achado no cartão.
 
+## D-043 · Conexão segura no PSP (M6.1)
+
+- **Entropia:** opção A do `docs/PLANO_M6.md`. O gerenciador chama `sctrlKernelRand` do ARK (gerador do KIRK, SystemCtrlForUser 0xB364FBB4), 4 bytes por chamada, misturados com o relógio de alta resolução. Se o gerador repetir valores (ARK ausente), o TLS não abre.
+- **Certificados:** 9 raízes embutidas (`core/src/nt_ca_data.c`, gerado por `tools/gen_ca.py` a partir do bundle da Mozilla): as autoridades que emitem para a Cloudflare, que serve o retroachievements.org (ISRG X1 e X2, GTS R1 e R4, SSL.com RSA e ECC), e três de reserva (USERTrust RSA e ECC, DigiCert Global G2). Um `PSP/COMMON/NTROPHY/cacert.pem` no cartão substitui as embutidas. O job `ca` do CI conecta no RA de verdade com o mesmo código do PSP e falha se a cadeia mudar para fora dessa lista. Foi trocada a proposta inicial (CI buscando a cadeia na hora do build) porque assim o build não depende da rede e a lista fica revisável.
+- **TLS:** mbedTLS 3.6.8 com configuração própria (`core/port/nt_mbedtls_config.h`): só cliente TLS 1.2, ECDHE com ECDSA ou RSA, AES-GCM e ChaCha20-Poly1305, grupos X25519, P-256 e P-384, verificação obrigatória da cadeia e do nome. Sem modo sem verificação. Buffer de entrada de 16 KB e de saída de 4 KB.
+- **Relógio:** o certificado só é verificado com a data certa. Se o RTC estiver fora de 2025 a 2099, o gerenciador pergunta a hora a `pool.ntp.org` (SNTP) e usa a diferença só para o TLS; o relógio do PSP não é alterado. `gmtime_r` próprio, sem fuso da newlib.
+- **Código:** `core/src/nt_tls.c` (TLS), `core/src/nt_http.c` (POST de formulário, Content-Length e chunked, sem seguir redirecionamento, e SNTP), portáveis e testados no host contra um servidor TLS 1.2 local (`tests/test_tls.py`: certificado certo, nome errado, CA desconhecida, vencido, ainda não válido, relógio implausível, falta de memória) e em `tests/test_net.c`. `manager/mgr_net.c` tem só a parte do PSP: módulos de rede, DNS, sockets, SNTP e a thread do teste.
+- **Sem travar:** o teste roda numa thread do gerenciador. Depois de 45 s, ou com X de novo, o laço principal fecha o socket e a thread termina com erro.
+- **Memória medida no host:** 31 KB de pico para o handshake com cadeia ECDSA. Com as 9 raízes e uma cadeia RSA, o PSP mostra o número real na tela.
+- **A validar no hardware:** tempo do handshake a 333 MHz, memória com a cadeia real, entropia do ARK, diálogo de Wi-Fi e o PSP Street (sem Wi-Fi: mensagem de rede indisponível).
+
