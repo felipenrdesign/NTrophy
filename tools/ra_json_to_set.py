@@ -26,7 +26,7 @@ def clean(text):
     text = "" if text is None else str(text)
     text = re.sub(r"[\t\r\n]+", " ", text)
     text = "".join(ch for ch in text if ch >= " ")
-    return text.strip()
+    return text.strip(" ")   # só espaço ASCII, como o gerenciador em C (D-044)
 
 
 def safe_badge(name):
