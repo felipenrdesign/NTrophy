@@ -67,6 +67,9 @@ jobs:
           grep -qx "open=0" out.txt
           grep -qx "http=0" out.txt
           grep -q '"Success":true' out.txt
+          # Host dos ícones: só a cadeia precisa fechar com as raízes embutidas.
+          ./build-ca/tests/tls_cli media.retroachievements.org:443 - media.retroachievements.org "$(date +%s)" | tee media.txt
+          grep -qx "open=0" media.txt
 
   psp:
     name: psp (pspdev)
@@ -83,7 +86,7 @@ jobs:
       - name: Submódulos
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git submodule update --init --depth 1 third_party/ark4 third_party/rcheevos third_party/mbedtls
+          git submodule update --init --depth 1 third_party/ark4 third_party/rcheevos third_party/mbedtls third_party/stb
       - name: Configurar
         run: psp-cmake -S . -B build-psp -DCMAKE_BUILD_TYPE=Release
       - name: Compilar

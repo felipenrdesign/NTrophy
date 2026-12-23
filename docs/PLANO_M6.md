@@ -17,7 +17,8 @@ Tomadas em 23/12/2026 (D-043): entropia pela opção A (`sctrlKernelRand` do ARK
 ## Andamento
 
 - **M6.1:** código pronto e testado no host (`tests/test_tls.py`, `tests/test_net.c`); falta o roteiro no PSP (`docs/TESTE_M6.md`).
-- **M6.2 e M6.3:** a seguir.
+- **M6.2:** login, perfil cifrado e download de catálogo, conjuntos e ícones prontos e testados no host (D-044); falta o roteiro no PSP (`docs/TESTE_M6.md`, testes 3 e 4).
+- **M6.3:** envio, depois da aprovação do RA.
 
 ## Riscos
 
